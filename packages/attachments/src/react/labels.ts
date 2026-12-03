@@ -1,5 +1,8 @@
-/** Ошибки загрузки: те же виды, что отдаёт сервер вложений, плюс `other` — сеть и всё непонятное. */
-export type AttachmentErrorKind = "unsupported_type" | "too_large" | "empty" | "no_text" | "unreadable" | "too_many_unsent" | "busy" | "expired" | "other";
+/**
+ * Ошибки загрузки: те же виды, что отдаёт сервер вложений, плюс `stalled` — загрузка не двигалась дольше срока и прервана,
+ * и `other` — сеть и всё непонятное.
+ */
+export type AttachmentErrorKind = "unsupported_type" | "too_large" | "empty" | "no_text" | "unreadable" | "too_many_unsent" | "busy" | "expired" | "stalled" | "other";
 
 /** Надписи вложений. Свой словарь передаётся в `createAttachmentsClient`. */
 export interface AttachmentsLabels {
@@ -47,6 +50,7 @@ export const russianAttachmentsLabels: AttachmentsLabels = {
     too_many_unsent: "слишком много неотправленных файлов. Отправьте сообщение или уберите лишние.",
     busy: "сервер занят загрузками. Подождите немного и попробуйте ещё раз.",
     expired: "файл хранился слишком долго и удалён с сервера. Загрузите его снова.",
+    stalled: "загрузка остановилась: файл давно не уходит на сервер. Проверьте связь и попробуйте ещё раз.",
     other: "не удалось загрузить. Проверьте связь и попробуйте ещё раз.",
   },
 };
@@ -70,6 +74,7 @@ export const englishAttachmentsLabels: AttachmentsLabels = {
     too_many_unsent: "too many unsent files. Send the message or remove some.",
     busy: "the server is busy with uploads. Wait a little and try again.",
     expired: "the file was kept too long and removed from the server. Upload it again.",
+    stalled: "the upload stopped: the file hasn’t reached the server for a while. Check your connection and try again.",
     other: "couldn’t upload. Check your connection and try again.",
   },
 };

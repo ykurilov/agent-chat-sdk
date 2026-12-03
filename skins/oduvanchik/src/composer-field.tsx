@@ -1,5 +1,5 @@
 import { useTandemLabels } from "@tandem/ui";
-import { PlusIcon, SquareIcon, XIcon, FileTextIcon, ImageIcon, FolderIcon } from "@phosphor-icons/react";
+import { PlusIcon, SquareIcon, XIcon, FileTextIcon, ImageIcon, FolderIcon, ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
 import type { ChatSkin } from "@ykurilov/agent-chat-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -102,6 +102,7 @@ export function ComposerField(props: Props) {
         {item.status === "uploading" && item.progress !== undefined && <span className="oduvanchik-field-progress" role="progressbar" aria-label={labels.uploadProgress.label(item.name)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentOf(item.progress)}>
           <span style={{ width: `${percentOf(item.progress)}%` }} />
         </span>}
+        {item.status === "error" && item.onRetry && <button type="button" className="oduvanchik-field-retry" disabled={controlsDisabled} aria-label={labels.uploadRetry.label(item.name)} onClick={item.onRetry}><ArrowClockwiseIcon size={14} aria-hidden />{labels.uploadRetry.text}</button>}
         <button type="button" disabled={controlsDisabled} aria-label={fileLabels.removeAttachment(item.name)} onClick={() => attachments.onRemove(item.id)}><XIcon size={16} aria-hidden /></button>
       </li>)}
       {options.contextAttachments?.map((item) => <li key={item.id}><FolderIcon size={18} aria-hidden /><span>{item.label}</span>{item.onRemove && <button type="button" disabled={controlsDisabled} aria-label={fileLabels.removeAttachment(item.label)} onClick={item.onRemove}><XIcon size={16} aria-hidden /></button>}</li>)}

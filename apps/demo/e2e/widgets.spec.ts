@@ -84,6 +84,24 @@ test("виджеты: ответ нажатием, перезагрузка, о�
   await expect(slots.getByRole("button", { name: "12:30" })).toBeDisabled();
 });
 
+test("«Переделать» сохраняет ответ в виджете: новая версия начинается с него, вопрос не задаётся заново", async ({ page }) => {
+  await signIn(page);
+  await send(page, "Спроси тариф");
+  await option(page, "Про").click();
+  await expect(lastAnswer(page)).toContainText("Выбран тариф «Про».");
+
+  await lastAnswer(page).getByRole("button", { name: "Переделать ответ" }).click();
+  await expect(page.getByRole("group", { name: "Вариант 2 из 2" })).toBeVisible();
+  await expect(lastAnswer(page)).toHaveAttribute("data-status", "complete");
+  await expect(lastAnswer(page)).toContainText("Выбран тариф «Про».");
+  await expect(option(lastAnswer(page), "Про")).toHaveAttribute("aria-checked", "true");
+  await expect(option(lastAnswer(page), "Про")).toHaveAttribute("aria-disabled", "true");
+
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Вариант 2 из 2" })).toBeVisible();
+  await expect(option(lastAnswer(page), "Про")).toHaveAttribute("aria-checked", "true");
+});
+
 test("«спроси дважды»: виден один вопрос, второй не показан", async ({ page }) => {
   await signIn(page);
   await send(page, "Спроси дважды");

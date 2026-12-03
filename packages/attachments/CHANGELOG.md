@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-attachments
 
+## 0.118.0
+
+### Minor Changes
+
+- 515ad0c: Вложения: ужатие картинок в браузере, срок зависшей загрузки и «Повторить» (договор скина 39), 413 → too_large, загрузки по порядку выбора. «Переделать» сохраняет ответы человека на виджеты и решения по подтверждениям.
+
+### Patch Changes
+
+- Updated dependencies [515ad0c]
+  - @ykurilov/agent-chat-core@0.118.0
+  - @ykurilov/agent-chat-react@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

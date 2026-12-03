@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-history-search
 
+## 0.118.0
+
+### Patch Changes
+
+- Updated dependencies [515ad0c]
+  - @ykurilov/agent-chat-core@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

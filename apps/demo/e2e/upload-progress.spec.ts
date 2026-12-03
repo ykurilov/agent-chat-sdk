@@ -13,7 +13,8 @@ const progressbars = (page: Page) => page.getByRole("progressbar");
 
 /**
  * Сервер демо читает загрузку медленно, и браузер отправляет не быстрее: прогресс растёт, как на медленной сети.
- * Первые мегабайты сразу забирают буферы прокси и системы, поэтому файл — около 6 МБ.
+ * Первые мегабайты сразу забирают буферы прокси и системы, поэтому файл — около 6 МБ, и анимированный: обычную картинку
+ * браузер ужал бы до отправки.
  */
 async function slowUploads(page: Page, bytesPerSecond: number) {
   await page.context().addCookies([{ name: "demo-slow-upload", value: String(bytesPerSecond), domain: "localhost", path: "/" }]);
@@ -70,7 +71,7 @@ for (const skin of ["tandem", "default"] as const) {
     await signIn(page, "Анна", "/", skin);
     const seen = await recordProgress(page);
     await slowUploads(page, 1_200_000);
-    await page.locator('input[type="file"]').setInputFiles([{ name: "большой.png", mimeType: "image/png", buffer: Buffer.from(makeNoisyPng(1400)) }]);
+    await page.locator('input[type="file"]').setInputFiles([{ name: "большой.png", mimeType: "image/png", buffer: Buffer.from(makeNoisyPng(1400, { animated: true })) }]);
 
     const bar = page.getByRole("progressbar", { name: "Загрузка «большой.png»" });
     await expect(bar).toBeVisible();

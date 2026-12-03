@@ -32,7 +32,7 @@ export function useUploadProgress(wrapperRef: { current: HTMLElement | null }, i
  * Плашки файлов поля Тандема — список прямо перед полем ввода, по плашке на файл в том же порядке. Вёрстка `@tandem/ui`;
  * не сошлось число плашек — чужое не трогать (тест-страж это ловит).
  */
-function findAttachmentChips(root: ParentNode, count: number): HTMLLIElement[] | undefined {
+export function findAttachmentChips(root: ParentNode, count: number): HTMLLIElement[] | undefined {
   const list = root.querySelector("textarea")?.previousElementSibling;
   if (list?.tagName !== "UL") return undefined;
   const chips = [...list.children].filter((child): child is HTMLLIElement => child.tagName === "LI");

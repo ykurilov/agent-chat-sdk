@@ -11,6 +11,7 @@ import { TandemVoiceDialogButton } from "./voice-dialog-button";
 import { TandemVoiceDialogPanel } from "./voice-dialog-panel";
 import { TandemSkinLabels } from "./tandem-labels";
 import { useUploadProgress } from "./upload-progress";
+import { useUploadRetry } from "./upload-retry";
 import { useCrowdedRow } from "./composer-row";
 
 /** Меню провайдеров и подменю моделей стоят рядом и вместе шире узкого экрана телефона. */
@@ -183,6 +184,7 @@ export function TandemComposer({
   useFollowDictation(wrapperRef, value, voice !== undefined && voice.state !== "idle");
   useKeepCaretWhilePolishing(wrapperRef, value, voice?.polishing === true);
   useUploadProgress(wrapperRef, attachments?.items);
+  useUploadRetry(wrapperRef, attachments?.items, sendingBlocked === true || busy);
   const dialogOn = dialog !== undefined && dialog.state !== "off";
   const steering = busy && canSteer !== undefined;
   const pendingId = useId();

@@ -4,21 +4,11 @@
  */
 import sharp from "sharp";
 import type { Sharp } from "sharp";
+import { JPEG_QUALITIES, MAX_IMAGE_SIDE, MAX_INPUT_PIXELS, fitsImageBytes, shrunkSides, sidesWithinLimit } from "./image-limits";
 
-/** Длинная сторона картинки для модели, пикселей: больше модели не нужно, а токены за картинку растут с пикселями. */
-export const MAX_IMAGE_SIDE = 2000;
-/** Предел картинки в base64: запас ниже 5 МБ, которые принимает самый строгий провайдер (Anthropic). */
-export const MAX_IMAGE_BASE64_BYTES = 4.5 * 1024 * 1024;
-
-/**
- * Больше пикселей не разбирается: файл в 20 МБ может быть однотонной картинкой 16000×16000, которая в памяти
- * занимает гигабайт. 60 млн хватает фото с телефона на 50 Мп.
- */
-export const MAX_INPUT_PIXELS = 60_000_000;
+export { MAX_IMAGE_BASE64_BYTES, MAX_IMAGE_SIDE, MAX_INPUT_PIXELS } from "./image-limits";
 
 const SHARP_OPTIONS = { failOn: "error", limitInputPixels: MAX_INPUT_PIXELS } as const;
-const JPEG_QUALITIES = [80, 70, 55, 40];
-const SHRINK_STEP = 0.75;
 
 export interface FittedImage {
   bytes: Uint8Array;
@@ -28,8 +18,6 @@ export interface FittedImage {
   /** `false` — картинка уже была в пределах и стоит прямо: байты те же. */
   changed: boolean;
 }
-
-const base64Length = (byteLength: number) => Math.ceil(byteLength / 3) * 4;
 
 /**
  * Картинка, которую можно отправить модели: повёрнута по EXIF, не больше 2000×2000 и ~4,5 МБ в base64.
@@ -44,17 +32,16 @@ export async function fitImageForModel(bytes: Uint8Array, mediaType: string): Pr
     const width = turned ? meta.height : meta.width;
     const height = turned ? meta.width : meta.height;
     const upright = (meta.orientation ?? 1) === 1;
-    if (upright && width <= MAX_IMAGE_SIDE && height <= MAX_IMAGE_SIDE && base64Length(bytes.length) < MAX_IMAGE_BASE64_BYTES) {
+    if (upright && width <= MAX_IMAGE_SIDE && height <= MAX_IMAGE_SIDE && fitsImageBytes(bytes.length)) {
       return { bytes, mediaType, width, height, changed: false };
     }
 
-    const scale = Math.min(1, MAX_IMAGE_SIDE / width, MAX_IMAGE_SIDE / height);
-    let target = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+    let target = sidesWithinLimit(width, height);
     for (;;) {
       const found = await encodeWithinLimit(bytes, target, { photo: meta.format === "jpeg", transparent: meta.hasAlpha === true });
       if (found) return { ...found, ...target, changed: true };
       if (target.width === 1 && target.height === 1) return null;
-      target = { width: Math.max(1, Math.floor(target.width * SHRINK_STEP)), height: Math.max(1, Math.floor(target.height * SHRINK_STEP)) };
+      target = shrunkSides(target);
     }
   } catch {
     return null;
@@ -72,7 +59,7 @@ async function encodeWithinLimit(
 ): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
   const resized = (): Sharp => sharp(bytes, SHARP_OPTIONS).rotate().resize(size.width, size.height, { fit: "fill" });
   const jpeg = async (quality: number) => new Uint8Array(await resized().flatten({ background: "#ffffff" }).jpeg({ quality }).toBuffer());
-  const fits = (encoded: Uint8Array) => base64Length(encoded.length) < MAX_IMAGE_BASE64_BYTES;
+  const fits = (encoded: Uint8Array) => fitsImageBytes(encoded.length);
   if (!source.photo) {
     const png = new Uint8Array(await resized().png().toBuffer());
     if (fits(png)) {

@@ -151,6 +151,7 @@ import type { ChatClosure } from "./access/chat-closure";
 import { ChatCreationRefusedError } from "./access/chat-creation";
 import type { BeforeCreateChatHandler } from "./access/chat-creation";
 import { abandonedAnswersOf, abandonedOnRetry, isRetryableAnswer } from "./conversation/abandoned-answers";
+import { partsKeptOnRegenerate } from "./conversation/kept-human-input";
 import type { AskModel, PrepareTurn, RecordUsage } from "./turn-hooks/prepare-turn";
 import { createAskModel, createRecordUsage } from "./usage/ask-model";
 import { prepareTurnSafely } from "./turn-hooks/turn-preparation";
@@ -2454,8 +2455,9 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   }
 
   /**
-   * Продолжает оборванный ответ `last` после «Повторить»: новый ответ-сосед начинается с выполненных шагов прежнего,
-   * модель идёт дальше с них. Нечего продолжать — `null`.
+   * Новый ответ-сосед ответа `last` (последний в `branch`) начинается с части его шагов, модель идёт дальше с них.
+   * «Повторить» (`retry`) берёт выполненные шаги оборванного ответа, «Переделать» (`regenerate`) — шаги до последнего
+   * ввода человека (ответы на виджеты, решения по подтверждениям). Нечего продолжать — `null`.
    */
   async function continueAnswer(
     userId: string,
@@ -2463,11 +2465,12 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     { messages, selections, branch }: Pick<Awaited<ReturnType<typeof loadTree>>, "messages" | "selections" | "branch">,
     page: TurnRequestContext | undefined,
     stateBefore: AppStateValues,
+    action: "retry" | "regenerate" = "retry",
   ): Promise<ReadableStream<UIMessageChunk> | null> {
     const last = branch.at(-1)!;
     const choice = effectiveChoiceOfChat(options.catalog, env, await ownChat(userId, chatId), defaultChoice);
     const sameModel = last.modelId === choice.modelId && last.providerId === choice.providerId;
-    const copied = partsForContinuation(last.parts, { sameModel });
+    const copied = action === "regenerate" ? partsKeptOnRegenerate(last.parts, widgets.waiting, { sameModel }) : partsForContinuation(last.parts, { sameModel });
     if (!copied) return null;
     // Скопированные события уже сработали в прежнем ответе: страница не сочтёт их живыми второй раз.
     const parts = markedAsCopiedAppEvents(copied, last.id);
@@ -2493,7 +2496,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       resume: continuation,
       replay: true,
       page,
-      action: "retry",
+      action,
       stateBefore,
     });
     if (!stream) throw new TurnEndedBeforeSubscribeError(chatId);
@@ -3800,6 +3803,19 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         // и записи состояния — не вопрос.
         if (!branch.slice(0, index).some(isHumanMessage)) {
           throw new InvalidMessageError("Переделать можно только ответ на сообщение человека: у приветствия его нет");
+        }
+        // Ответы человека в виджетах и его решения по подтверждениям — его ввод: новая версия начинается с них, модель
+        // переписывает только то, что агент сделал после последнего ввода. Запрос — тот же, что ушёл после этого ввода.
+        if (pass.kind === "turn") {
+          const continued = await continueAnswer(
+            userId,
+            chatId,
+            { messages, selections, branch: branch.slice(0, index + 1) },
+            page,
+            foldAppState(branch),
+            "regenerate",
+          );
+          if (continued) return continued;
         }
         return startAnswer(
           "regenerate",

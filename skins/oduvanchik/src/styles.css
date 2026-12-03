@@ -68,6 +68,8 @@
 .oduvanchik-field-files li span { min-width: 0; overflow-wrap: anywhere; }
 .oduvanchik-field-files img { width: 32px; height: 32px; object-fit: cover; border-radius: 6px; }
 .oduvanchik-field-files button { background: transparent; color: var(--yk-muted); border: 0; }
+.oduvanchik-field-files .oduvanchik-field-retry { display: inline-flex; align-items: center; gap: 4px; color: var(--yk-accent-text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.oduvanchik-field-files .oduvanchik-field-retry:hover:not(:disabled) { background: var(--yk-accent-soft); }
 /* Прогресс загрузки — тонкая полоса по низу плашки файла. */
 .oduvanchik-field-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--yk-border); }
 .oduvanchik-field-progress > span { display: block; height: 100%; background: var(--yk-accent); transition: width .2s linear; }
@@ -293,6 +295,7 @@
   .oduvanchik-field-tool, .oduvanchik-field-send, .oduvanchik-field-mic > button, .oduvanchik-field-actions button { position: relative; }
   .oduvanchik-field-tool::after, .oduvanchik-field-send::after, .oduvanchik-field-mic > button::after, .oduvanchik-field-actions button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
   .oduvanchik-field-files button { min-width: 44px; height: 44px; margin: -14px -6px -14px -14px; display: grid; place-items: center; cursor: pointer; }
+  .oduvanchik-field-files .oduvanchik-field-retry { display: inline-flex; min-width: 0; margin: -14px 0; padding-inline: 8px; }
   .oduvanchik-pending-send button { min-height: 44px; margin-block: -6px; }
 }
 @media (max-width: 640px) {

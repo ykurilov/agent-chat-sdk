@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AttachmentsController, AttachmentsPlugin, ComposerAttachmentItem, ServerFileDraft } from "@ykurilov/agent-chat-react";
 import { russianAttachmentsLabels } from "./labels";
 import type { AttachmentErrorKind, AttachmentsLabels } from "./labels";
-import { isBrowserOwnFetch, uploadFile } from "./upload-file";
+import { browserImageCodec, shrinkImageForUpload } from "./shrink-image";
+import type { ImageCodec } from "./shrink-image";
+import { UploadStalledError, defaultUploadDeadlines, isBrowserOwnFetch, uploadFile } from "./upload-file";
+import type { UploadDeadlines } from "./upload-file";
 
 /** Пока сервер не ответил на запрос настроек, действуют его же значения по умолчанию. */
 const fallbackSettings = {
@@ -52,6 +55,8 @@ interface FieldItem extends ComposerAttachmentItem {
 }
 
 const errorKinds: readonly AttachmentErrorKind[] = ["unsupported_type", "too_large", "empty", "no_text", "unreadable", "too_many_unsent", "busy"];
+/** Сбои, которые может исправить повтор: связь, срок, занятый сервер, файл удалён с сервера (в браузере он ещё есть). */
+const retryableKinds = new Set<AttachmentErrorKind>(["other", "busy", "stalled", "expired"]);
 /** Отказы сервера, после которых файла на сервере уже нет: его нужно загрузить снова. */
 const goneKinds = new Set(["attachment_expired", "attachment_not_found"]);
 
@@ -70,6 +75,12 @@ export interface AttachmentsControllerInput {
   fetch?: typeof globalThis.fetch;
   /** Пауза перед повтором, если сервер занят загрузками (растёт с каждой попыткой). */
   busyRetryDelayMs?: number;
+  /** Сроки зависшей загрузки. */
+  uploadDeadlines?: UploadDeadlines;
+  /** Чем ужимать картинки до отправки; `null` — не ужимать. По умолчанию — canvas браузера. */
+  imageCodec?: ImageCodec;
+  /** Срок ужатия картинки в браузере, мс; по умолчанию `SHRINK_DEADLINE_MS`. */
+  shrinkDeadlineMs?: number;
 }
 
 /** Capture the transport without making Window.fetch a method of FieldItem (illegal browser receiver). */
@@ -79,7 +90,7 @@ function captureFetch(transport: typeof globalThis.fetch): typeof globalThis.fet
 
 /** Файлы в поле ввода: загрузка на сервер, превью, отказы, потолки и вложения сообщений в ленте. */
 export function useAttachmentsController(
-  { api, chatId, modelSeesImages, fetch: fetchImpl, busyRetryDelayMs = 500 }: AttachmentsControllerInput,
+  { api, chatId, modelSeesImages, fetch: fetchImpl, busyRetryDelayMs = 500, uploadDeadlines = defaultUploadDeadlines, imageCodec, shrinkDeadlineMs }: AttachmentsControllerInput,
   labels: AttachmentsLabels,
 ): AttachmentsController {
   const [items, setItems] = useState<FieldItem[]>([]);
@@ -90,8 +101,12 @@ export function useAttachmentsController(
   const sentRef = useRef<FieldItem[]>([]);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const latest = useRef({ api, chatId, fetchImpl, labels, busyRetryDelayMs });
-  latest.current = { api, chatId, fetchImpl, labels, busyRetryDelayMs };
+  const latest = useRef({ api, chatId, fetchImpl, labels, busyRetryDelayMs, uploadDeadlines, imageCodec, shrinkDeadlineMs });
+  latest.current = { api, chatId, fetchImpl, labels, busyRetryDelayMs, uploadDeadlines, imageCodec, shrinkDeadlineMs };
+  /** Как заново начать загрузку файла: по «Повторить» после сбоя. Живёт, пока файл в поле или его можно вернуть. */
+  /** Очередь старта загрузок по порядку выбора: следующий файл ждёт, пока пошёл предыдущий. */
+  const sendTurn = useRef<Promise<void>>(Promise.resolve());
+  const restarts = useRef(new Map<string, (item: FieldItem) => Promise<void>>());
   /** Очередь загрузок: одновременно идут не больше `parallelUploads`. */
   const uploadQueue = useMemo<{ waiting: Array<() => Promise<void>>; running: number }>(() => ({ waiting: [], running: 0 }), [api, chatId]);
   const scope = useMemo(() => ({}), [api, chatId]);
@@ -133,6 +148,7 @@ export function useAttachmentsController(
         }
         itemsRef.current = [];
         sentRef.current = [];
+        restarts.current.clear();
         setItems([]);
         setProblem(undefined);
       };
@@ -163,6 +179,7 @@ export function useAttachmentsController(
           signal: item.abort.signal,
           ...(item.uploadTransport && { transport: item.uploadTransport }),
           onProgress: showProgress,
+          deadlines: latest.current.uploadDeadlines,
         });
         const payload = reply.payload as
           | { id?: string; mediaType?: string; kind?: string; textTokens?: number; error?: { kind?: string } }
@@ -181,10 +198,11 @@ export function useAttachmentsController(
           return "done";
         }
         if (payload?.error?.kind === "busy") return "busy";
-        const kind = errorKinds.find((known) => known === payload?.error?.kind) ?? "other";
+        // 413 без JSON: прокси перед сервером (nginx `client_max_body_size`) не пропустил файл.
+        const kind = errorKinds.find((known) => known === payload?.error?.kind) ?? (reply.status === 413 ? "too_large" : "other");
         update(item.id, { status: "error", errorKind: kind });
-      } catch {
-        if (!item.abort.signal.aborted) update(item.id, { status: "error", errorKind: "other" });
+      } catch (error) {
+        if (!item.abort.signal.aborted) update(item.id, { status: "error", errorKind: error instanceof UploadStalledError ? "stalled" : "other" });
       }
       return "done";
     },
@@ -270,7 +288,41 @@ export function useAttachmentsController(
       setProblem(notice);
       if (added.length === 0) return;
       commit([...itemsRef.current, ...added.map(({ item }) => item)]);
-      for (const { item, file } of added) if (item.status === "uploading") upload(() => item.abort.signal.aborted ? Promise.resolve() : uploadWithRetries(item, file));
+      for (const { item, file } of added) {
+        if (item.status !== "uploading") continue;
+        // Картинка ужимается в браузере в свою очередь загрузки: до неё память не занята. Ужатая помнится для повтора.
+        let prepared: Promise<File> | undefined;
+        // Загрузки уходят в порядке выбора файлов: картинка, которая ужалась быстрее, не обгоняет предыдущий файл.
+        const turn = sendTurn.current;
+        let myTurnPassed!: () => void;
+        sendTurn.current = new Promise<void>((resolve) => (myTurnPassed = resolve));
+        const start = (current: FieldItem) => prepareAndUpload(current).finally(() => void turn.then(myTurnPassed));
+        const prepareAndUpload = async (current: FieldItem) => {
+          if (current.abort.signal.aborted) return;
+          let ready = file;
+          const codec = latest.current.imageCodec === undefined ? browserImageCodec() : latest.current.imageCodec;
+          // Браузер не умеет ужимать — файл уходит сразу, без лишнего шага.
+          if (current.kind === "image" && codec) {
+            // Ужатие со сроком и отменой: зависший разбор не держит место в очереди, убранный файл не ужимается дальше.
+            // Отменённое ужатие не запоминается — повтор начнёт его заново.
+            const shrinking = (prepared ??= shrinkImageForUpload(file, {
+              codec,
+              signal: current.abort.signal,
+              ...(latest.current.shrinkDeadlineMs !== undefined && { deadlineMs: latest.current.shrinkDeadlineMs }),
+              ...(settingsRef.current.acceptedMediaTypes && { acceptedMediaTypes: settingsRef.current.acceptedMediaTypes }),
+            }));
+            ready = await shrinking;
+            if (current.abort.signal.aborted && prepared === shrinking) prepared = undefined;
+            if (current.abort.signal.aborted) return;
+          }
+          await turn;
+          myTurnPassed();
+          if (current.abort.signal.aborted) return;
+          await uploadWithRetries(current, ready);
+        };
+        restarts.current.set(item.id, start);
+        upload(() => start(item));
+      }
     },
     [api, chatId, scope, commit, upload, uploadWithRetries],
   );
@@ -296,37 +348,56 @@ export function useAttachmentsController(
     setProblem(notice);
     if (!added.length) return;
     commit([...itemsRef.current, ...added.map(({ item }) => item)]);
-    for (const { item, draft } of added) upload(async () => {
-      if (item.abort.signal.aborted) return;
-      try {
-        const result = await draft.ingest(item.abort.signal);
-        const retired = item.abort.signal.aborted || currentScope.current !== scope || !itemsRef.current.some((candidate) => candidate.id === item.id);
-        if (retired) {
-          if (result.ok) void item.fetchFile(`${item.uploadUrl}/${encodeURIComponent(result.attachment.id)}`, { method: "DELETE" }).catch(() => undefined);
-          return;
+    for (const { item: first, draft } of added) {
+      const start = async (item: FieldItem) => {
+        if (item.abort.signal.aborted) return;
+        try {
+          const result = await draft.ingest(item.abort.signal);
+          const retired = item.abort.signal.aborted || currentScope.current !== scope || !itemsRef.current.some((candidate) => candidate.id === item.id);
+          if (retired) {
+            if (result.ok) void item.fetchFile(`${item.uploadUrl}/${encodeURIComponent(result.attachment.id)}`, { method: "DELETE" }).catch(() => undefined);
+            return;
+          }
+          if (!result.ok) {
+            update(item.id, { status: "error", errorKind: errorKinds.find((kind) => kind === result.reason) ?? "other" });
+            return;
+          }
+          const file = result.attachment;
+          // The ingest endpoint is authoritative; keep client-side limits and notices consistent with ordinary uploads.
+          if (file.size > settingsRef.current.maxFileBytes) {
+            update(item.id, { status: "error", errorKind: "too_large", serverId: file.id });
+            return;
+          }
+          const refused = !fitsAcceptedTypes({ name: file.name, type: file.mediaType } as File, settingsRef.current);
+          update(item.id, {
+            status: refused ? "error" : "ready", ...(refused && { errorKind: "unsupported_type" }),
+            serverId: file.id, name: file.name, fileName: file.name, size: file.size,
+            mediaType: file.mediaType, textTokens: file.textTokens,
+            kind: file.kind === "image" ? "image" : "file",
+          });
+        } catch {
+          if (!item.abort.signal.aborted && currentScope.current === scope) update(item.id, { status: "error", errorKind: "other" });
         }
-        if (!result.ok) {
-          update(item.id, { status: "error", errorKind: errorKinds.find((kind) => kind === result.reason) ?? "other" });
-          return;
-        }
-        const file = result.attachment;
-        // The ingest endpoint is authoritative; keep client-side limits and notices consistent with ordinary uploads.
-        if (file.size > settingsRef.current.maxFileBytes) {
-          update(item.id, { status: "error", errorKind: "too_large", serverId: file.id });
-          return;
-        }
-        const refused = !fitsAcceptedTypes({ name: file.name, type: file.mediaType } as File, settingsRef.current);
-        update(item.id, {
-          status: refused ? "error" : "ready", ...(refused && { errorKind: "unsupported_type" }),
-          serverId: file.id, name: file.name, fileName: file.name, size: file.size,
-          mediaType: file.mediaType, textTokens: file.textTokens,
-          kind: file.kind === "image" ? "image" : "file",
-        });
-      } catch {
-        if (!item.abort.signal.aborted && currentScope.current === scope) update(item.id, { status: "error", errorKind: "other" });
-      }
-    });
+      };
+      restarts.current.set(first.id, start);
+      upload(() => start(first));
+    }
   }, [api, chatId, scope, commit, update, upload]);
+
+  const onRetry = useCallback(
+    (id: string) => {
+      const item = itemsRef.current.find((candidate) => candidate.id === id);
+      const restart = restarts.current.get(id);
+      if (!item || item.status !== "error" || !restart || !retryableKinds.has(item.errorKind ?? "other")) return;
+      // Файл на сервере (если был) уже не годится: загрузка начинается с начала.
+      const { errorKind: _error, progress: _progress, serverId: _server, ...rest } = item;
+      const fresh: FieldItem = { ...rest, status: "uploading", abort: new AbortController() };
+      commit(itemsRef.current.map((candidate) => (candidate.id === id ? fresh : candidate)));
+      setProblem(undefined);
+      upload(() => restart(fresh));
+    },
+    [commit, upload],
+  );
 
   const onRemove = useCallback(
     (id: string) => {
@@ -334,6 +405,7 @@ export function useAttachmentsController(
       if (!item) return;
       item.abort.abort();
       if (item.ownedPreview) URL.revokeObjectURL(item.ownedPreview);
+      restarts.current.delete(id);
       commit(itemsRef.current.filter((candidate) => candidate.id !== id));
       setProblem(undefined);
       // Уже загруженный файл, который не отправили, сервер убирает сразу; сбой не страшен — брошенное он чистит сам.
@@ -355,7 +427,10 @@ export function useAttachmentsController(
   );
 
   const markSent = useCallback(() => {
-    for (const item of sentRef.current) if (item.ownedPreview) URL.revokeObjectURL(item.ownedPreview);
+    for (const item of sentRef.current) {
+      if (item.ownedPreview) URL.revokeObjectURL(item.ownedPreview);
+      restarts.current.delete(item.id);
+    }
     sentRef.current = itemsRef.current;
     commit([]);
     setProblem(undefined);
@@ -412,8 +487,9 @@ export function useAttachmentsController(
   return {
     addServerFiles,
     composer: {
-      items: items.map(({ id, name, kind, previewUrl, status, progress }) => ({
+      items: items.map(({ id, name, kind, previewUrl, status, progress, errorKind }) => ({
         id, name, kind, status, ...(previewUrl && { previewUrl }), ...(status === "uploading" && progress !== undefined && { progress }),
+        ...(status === "error" && retryableKinds.has(errorKind ?? "other") && restarts.current.has(id) && { onRetry: () => onRetry(id) }),
       })),
       onAddFiles,
       onRemove,

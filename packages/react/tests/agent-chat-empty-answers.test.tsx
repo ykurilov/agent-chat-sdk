@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { ChatSkin } from "../src/skin-contract";
 import { russianLabels } from "../src/labels";
@@ -159,5 +159,29 @@ describe("ответ без текста — не пустая карточка"
     ]);
     expect(answers.at(-1)!.getAttribute("data-empty")).toBe("false");
     expect(answers.at(-1)!.hasAttribute("data-empty-text")).toBe(false);
+  });
+});
+
+describe("«Стоп», пока модель только рассуждает", () => {
+  it.each([
+    ["с текстом рассуждения — без строки", "Думаю над ответом", ""],
+    ["рассуждение без текста (скрытое у провайдера) — «остановлен до начала»", "", russianLabels.answerStoppedEmpty],
+  ])("%s, а не «модель не дала ответа»", async (_, thought, line) => {
+    const server = fakeChatServer({ history: [question("u1", "последний вопрос")] as never, running: true, resumable: true });
+    const view = renderAgentChat(server, { skin, answerDetails: true });
+    await waitFor(() => expect(server.resumed).toHaveLength(1));
+    const stream = server.resumed[0]!;
+    stream.push({ type: "start", messageId: "a1" });
+    stream.push({ type: "start-step" });
+    stream.push({ type: "reasoning-start", id: "r1" });
+    if (thought) stream.push({ type: "reasoning-delta", id: "r1", delta: thought });
+    await waitFor(() => expect(view.container.querySelector('[data-kind="agent"]')).not.toBeNull());
+    await act(async () => {
+      fireEvent.click(view.container.querySelector('[data-action="stop"]')!);
+    });
+    await waitFor(() => expect(view.container.querySelector('[data-kind="agent"]')!.getAttribute("data-status")).toBe("stopped"));
+    const answer = view.container.querySelector('[data-kind="agent"]')!;
+    expect(answer.getAttribute("data-empty-text")).toBe(line);
+    expect(view.container.textContent).not.toContain(russianLabels.answerEmpty);
   });
 });

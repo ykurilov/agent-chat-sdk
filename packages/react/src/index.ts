@@ -59,6 +59,7 @@ export type {
   ResolvedChatLabels,
   SendAfterUploadLabels,
   UploadProgressLabels,
+  UploadRetryLabels,
   TaskLabels,
   VideoLabels,
   ViewerLabels,

@@ -1,4 +1,4 @@
-import { pngFromRaw } from "../../server/mock-png";
+import { pngChunk, pngFromRaw } from "../../server/mock-png";
 
 /*
  * Настоящие маленькие файлы для сценариев вложений. PDF — свой построитель (то же есть в тестах пакета вложений: приложение
@@ -33,9 +33,10 @@ export { makePng } from "../../server/mock-png";
 
 /**
  * Настоящий PNG из шума: шум не сжимается, поэтому файл весит примерно `size² × 3` байт. Нужен, когда загрузка должна
- * идти заметное время. Шум постоянный от прогона к прогону.
+ * идти заметное время. Шум постоянный от прогона к прогону. `animated` — тот же кадр как APNG из одного кадра: браузер
+ * такой не ужимает, и по сети идёт весь файл.
  */
-export function makeNoisyPng(size: number): Uint8Array {
+export function makeNoisyPng(size: number, { animated = false }: { animated?: boolean } = {}): Uint8Array {
   const row = 1 + size * 3;
   const raw = new Uint8Array(row * size);
   let seed = 4471;
@@ -43,5 +44,20 @@ export function makeNoisyPng(size: number): Uint8Array {
     seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
     raw[index] = index % row === 0 ? 0 : seed >>> 24;
   }
-  return pngFromRaw(size, raw);
+  const png = pngFromRaw(size, raw);
+  return animated ? withSingleFrameAnimation(png, size) : png;
+}
+
+/** `acTL` и `fcTL` после `IHDR`: обычный PNG становится APNG из одного кадра (сам кадр — прежний `IDAT`). */
+function withSingleFrameAnimation(png: Uint8Array, size: number): Uint8Array {
+  const animation = new Uint8Array(8);
+  new DataView(animation.buffer).setUint32(0, 1); // кадров — 1, повторов — 0
+  const frame = new Uint8Array(26);
+  const view = new DataView(frame.buffer);
+  view.setUint32(4, size);
+  view.setUint32(8, size);
+  view.setUint16(20, 1);
+  view.setUint16(22, 1);
+  const afterHeader = 8 + 12 + 13;
+  return new Uint8Array([...png.subarray(0, afterHeader), ...pngChunk("acTL", animation), ...pngChunk("fcTL", frame), ...png.subarray(afterHeader)]);
 }

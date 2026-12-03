@@ -238,6 +238,14 @@ export interface UploadProgressLabels {
   percent: (percent: number) => string;
 }
 
+/** «Повторить» у файла, загрузка которого сорвалась (договор скина 39). */
+export interface UploadRetryLabels {
+  /** Видимая подпись кнопки: «Повторить». */
+  text: string;
+  /** Имя кнопки для диктора: «Повторить загрузку «кот.png»». Начинается с видимой подписи: голосовое управление находит кнопку по ней. */
+  label: (fileName: string) => string;
+}
+
 export interface ChatLabels {
   /** Приветствие пустого чата. Скины без приветствия игнорируют. */
   welcome?: { title?: string; description?: string };
@@ -260,6 +268,8 @@ export interface ChatLabels {
   sendAfterUpload?: SendAfterUploadLabels;
   /** Прогресс загрузки файла (договор скина 36): подпись полосы и процент. Нет — по языку словаря. */
   uploadProgress?: UploadProgressLabels;
+  /** «Повторить» у файла, загрузка которого сорвалась (договор скина 39). Нет — по языку словаря. */
+  uploadRetry?: UploadRetryLabels;
   /** Одинаковые вызовы подряд одной строкой (договор скина 37) — для диктора: «Посмотрел работу, 4 раза». Нет — по языку словаря. */
   toolRepeatedSpoken?: (phrase: string, count: number) => string;
   copyAnswer: string;
@@ -521,7 +531,7 @@ export type ResolvedChatLabels = Omit<ChatLabels, "widgets" | "diagram" | "demo"
   Required<
     Pick<
       ChatLabels,
-      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
+      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "uploadRetry" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
     >
   > & {
     history: NonNullable<ChatLabels["history"]>;
@@ -740,6 +750,7 @@ export const russianLabels: ResolvedChatLabels = {
   stop: "Остановить",
   sendAfterUpload: { waiting: "Отправим, как только загрузятся файлы", cancel: "Не отправлять", notSent: "Сообщение не отправлено." },
   uploadProgress: { label: (fileName) => `Загрузка «${fileName}»`, percent: (percent) => `${percent}\u00a0%` },
+  uploadRetry: { text: "Повторить", label: (fileName) => `Повторить загрузку «${fileName}»` },
   toolRepeatedSpoken: (phrase, count) => `${phrase}, ${russianCount(count, { one: "раз", few: "раза", many: "раз" })}`,
   copyAnswer: "Скопировать ответ",
   copied: "Скопировано",
@@ -1074,6 +1085,7 @@ export const englishLabels: ResolvedChatLabels = {
   stop: "Stop",
   sendAfterUpload: { waiting: "Will send once the files finish uploading", cancel: "Don’t send", notSent: "Message not sent." },
   uploadProgress: { label: (fileName) => `Uploading ${fileName}`, percent: (percent) => `${percent}%` },
+  uploadRetry: { text: "Retry", label: (fileName) => `Retry uploading ${fileName}` },
   toolRepeatedSpoken: (phrase, count) => `${phrase}, ${count} times`,
   copyAnswer: "Copy answer",
   copied: "Copied",
@@ -1375,6 +1387,7 @@ export function ChatLabelsProvider({ labels, children }: { labels: ChatLabels; c
       externalImageLink: labels.externalImageLink ?? russianLabels.externalImageLink,
       sendAfterUpload: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).sendAfterUpload, ...labels.sendAfterUpload },
       uploadProgress: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).uploadProgress, ...labels.uploadProgress },
+      uploadRetry: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).uploadRetry, ...labels.uploadRetry },
       toolRepeatedSpoken: labels.toolRepeatedSpoken ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).toolRepeatedSpoken,
       answerStoppedEmpty: labels.answerStoppedEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerStoppedEmpty,
       answerInterruptedEmpty: labels.answerInterruptedEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerInterruptedEmpty,
