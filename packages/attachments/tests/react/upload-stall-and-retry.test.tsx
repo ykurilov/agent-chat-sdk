@@ -78,6 +78,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Начало фото JPEG 4000×3000: кадр со сторонами сразу за меткой начала. */
+const PHOTO_HEAD = [0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0x0b, 0xb8, 0x0f, 0xa0, 3];
 const txt = (name: string) => new File(["абв"], name, { type: "text/plain" });
 type Controller = ReturnType<typeof useAttachmentsController>;
 
@@ -241,7 +243,7 @@ describe("ужатие картинки до отправки", () => {
     const own = codec()!;
     const decode = vi.spyOn(own, "decode");
     const result = setup({ imageCodec: own });
-    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), new Uint8Array(8 * 1024 * 1024)], "IMG_1.jpeg", { type: "image/jpeg" });
+    const photo = new File([new Uint8Array(PHOTO_HEAD), new Uint8Array(8 * 1024 * 1024)], "IMG_1.jpeg", { type: "image/jpeg" });
     await add(result, photo);
     const sent = FakeXhr.sent[0]!.file;
     expect(sent.type).toBe("image/jpeg");
@@ -257,7 +259,7 @@ describe("ужатие картинки до отправки", () => {
 });
 
 describe("ужатие не держит очередь", () => {
-  const photo = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), new Uint8Array(8 * 1024 * 1024)], "IMG_2.jpeg", { type: "image/jpeg" });
+  const photo = () => new File([new Uint8Array(PHOTO_HEAD), new Uint8Array(8 * 1024 * 1024)], "IMG_2.jpeg", { type: "image/jpeg" });
 
   it("разбор картинки завис — по сроку уходит исходник, загрузка идёт", async () => {
     const hung: ImageCodec = { decode: () => new Promise(() => {}) };
@@ -315,11 +317,117 @@ describe("порядок загрузок", () => {
         ),
     };
     const result = setup({ imageCodec: slowThenFast });
-    const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), new Uint8Array(8 * 1024 * 1024)], name, { type: "image/jpeg" });
+    const jpeg = (name: string) => new File([new Uint8Array(PHOTO_HEAD), new Uint8Array(8 * 1024 * 1024)], name, { type: "image/jpeg" });
     await add(result, jpeg("photo-1.jpeg"), jpeg("photo-2.jpeg"));
     await wait(50);
     expect(FakeXhr.sent).toHaveLength(0);
     await wait(300);
     expect(FakeXhr.sent.map((xhr) => xhr.file.name)).toEqual(["photo-1.jpeg", "photo-2.jpeg"]);
+  });
+});
+
+describe("предел размера картинки — после ужатия", () => {
+  const MB = 1024 * 1024;
+  /** Снимок экрана Retina: PNG 3456×2234 больше 20 МБ. */
+  function retinaPng(size = 21 * MB, { width = 3456, height = 2234 } = {}) {
+    const word = (value: number) => [value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+    const ascii = (text: string) => [...text].map((char) => char.charCodeAt(0));
+    const ihdr = [0, 0, 0, 13, ...ascii("IHDR"), ...word(width), ...word(height), 8, 2, 0, 0, 0, 0, 0, 0, 0];
+    const bytes = new Uint8Array(size);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...ihdr, 0, 0, 0, 0, ...ascii("IDAT")]);
+    return new File([bytes], "Снимок экрана.png", { type: "image/png" });
+  }
+  const codec = (encodedBytes: number): ImageCodec => ({
+    decode: async () => ({ width: 3456, height: 2234, encode: async (_size, type) => new Blob([new Uint8Array(encodedBytes)], { type }), transparent: () => false, close: () => {} }),
+  });
+  const settingsLoaded = () => act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("PNG больше 20 МБ, который браузер ужмёт, принимается и уходит ужатым", async () => {
+    const result = setup({ imageCodec: codec(800 * 1024) });
+    await settingsLoaded();
+    await add(result, retinaPng());
+    expect(result.current.composer.notice).toBeUndefined();
+    expect(FakeXhr.sent).toHaveLength(1);
+    expect(FakeXhr.sent[0]!.file.size).toBe(800 * 1024);
+  });
+
+  it("браузер не умеет ужимать — прежняя проверка: отказ сразу", async () => {
+    const result = setup({ imageCodec: null });
+    await settingsLoaded();
+    await add(result, retinaPng());
+    expect(result.current.composer.items).toEqual([]);
+    expect(result.current.composer.notice).toBe(russianAttachmentsLabels.fileTooLarge("Снимок экрана.png", 20 * MB));
+    expect(FakeXhr.sent).toHaveLength(0);
+  });
+
+  it("ужатие сорвалось — отказ с пределом и «Повторить», который ужимает заново и доводит файл", async () => {
+    let calls = 0;
+    const flaky: ImageCodec = {
+      decode: async (file) => {
+        calls++;
+        if (calls === 1) throw new Error("не хватило памяти");
+        return codec(800 * 1024)!.decode(file);
+      },
+    };
+    const result = setup({ imageCodec: flaky });
+    await settingsLoaded();
+    await add(result, retinaPng());
+    expect(FakeXhr.sent).toHaveLength(0);
+    expect(item(result)).toMatchObject({ status: "error", onRetry: expect.any(Function) });
+    expect(item(result).previewUrl).toBeUndefined();
+    expect(result.current.composer.notice).toBe(russianAttachmentsLabels.fileTooLarge("Снимок экрана.png", 20 * MB));
+
+    await act(async () => item(result).onRetry!());
+    await flush();
+    expect(calls).toBe(2);
+    expect(FakeXhr.sent).toHaveLength(1);
+    expect(FakeXhr.sent[0]!.file.size).toBe(800 * 1024);
+    expect(item(result).previewUrl).toEqual(expect.any(String));
+    expect(result.current.composer.notice).toBeUndefined();
+  });
+
+  it("ужатие сорвалось по сроку — тоже «Повторить»", async () => {
+    const hung: ImageCodec = { decode: () => new Promise(() => {}) };
+    const result = setup({ imageCodec: hung, shrinkDeadlineMs: 1_000 });
+    await settingsLoaded();
+    await add(result, retinaPng());
+    await wait(1_000);
+    expect(item(result)).toMatchObject({ status: "error", onRetry: expect.any(Function) });
+    expect(result.current.composer.notice).toBe(russianAttachmentsLabels.fileTooLarge("Снимок экрана.png", 20 * MB));
+  });
+
+  it("ужатие отработало, а файл всё равно больше предела — отказ с пределом, без «Повторить»", async () => {
+    // Пикселей больше предела браузера: ужимать такое он не берётся, это его окончательное решение.
+    const result = setup({ imageCodec: codec(800 * 1024) });
+    await settingsLoaded();
+    await add(result, retinaPng(22 * MB, { width: 16000, height: 16000 }));
+    expect(FakeXhr.sent).toHaveLength(0);
+    expect(item(result)).toMatchObject({ status: "error" });
+    expect(item(result).onRetry).toBeUndefined();
+    expect(item(result).previewUrl).toBeUndefined();
+    expect(result.current.composer.notice).toBe(russianAttachmentsLabels.fileTooLarge("Снимок экрана.png", 20 * MB));
+  });
+
+  it("исходник заведомо огромный — отказ сразу, картинка не разбирается", async () => {
+    const own = codec(800 * 1024)!;
+    const decode = vi.spyOn(own, "decode");
+    const result = setup({ imageCodec: own });
+    await settingsLoaded();
+    const huge = retinaPng(1024);
+    Object.defineProperty(huge, "size", { value: 2 * 1024 * MB });
+    await add(result, huge);
+    expect(result.current.composer.items).toEqual([]);
+    expect(result.current.composer.notice).toBe(russianAttachmentsLabels.fileTooLarge("Снимок экрана.png", 20 * MB));
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("не картинка больше предела — отказ сразу, как раньше", async () => {
+    const result = setup({ imageCodec: codec(1000) });
+    await settingsLoaded();
+    await add(result, new File([new Uint8Array(21 * MB)], "big.txt", { type: "text/plain" }));
+    expect(result.current.composer.items).toEqual([]);
+    expect(FakeXhr.sent).toHaveLength(0);
   });
 });

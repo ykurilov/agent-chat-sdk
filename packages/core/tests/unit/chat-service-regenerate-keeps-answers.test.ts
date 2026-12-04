@@ -1,3 +1,4 @@
+import type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { describe, expect, it, vi } from "vitest";
 import { newStoredMessage } from "../../src/conversation/types";
 import type { StoredMessage } from "../../src/conversation/types";
@@ -30,6 +31,104 @@ describe("«Переделать» не теряет ответы человек
     await readAll(await service.sendMessage("anna", chat.id, userMessage("u2", "дальше")));
     expect(promptText(model, 3)).toContain("Какой тариф?");
     expect(promptText(model, 3)).toContain("Про");
+  });
+
+  it("пока новая версия пишется, чтение-история показывает перенесённые ответы, как экран; браузерной они придут потоком", async () => {
+    let controller!: ReadableStreamDefaultController<LanguageModelV4StreamPart>;
+    const held = new ReadableStream<LanguageModelV4StreamPart>({ start: (opened) => void (controller = opened) });
+    const { service, model } = widgetChat([step(widgetCall("w1", "ask_choice", CHOICE_INPUT)), say("Строю"), held]);
+    const { chat } = await ask(service);
+    const first = await lastAnswer(service, chat.id);
+    await answerAndFinish(service, chat.id, "w1", { выбрано: "Про" });
+
+    const reading = readAll(await service.regenerate("anna", chat.id, first.id));
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(3));
+    const peeked = (await service.peekHistory("anna", chat.id)).messages.at(-1)!;
+    expect(peeked.role).toBe("assistant");
+    expect(peeked.id).not.toBe(first.id);
+    expect(toolPart(peeked, "w1")).toMatchObject({ state: "output-available", output: { выбрано: "Про" } });
+    // Браузер получает перенесённое потоком (и при переподключении): в его истории основы нет, иначе задвоилось бы.
+    expect((await service.getHistory("anna", chat.id)).messages.at(-1)!.role).toBe("user");
+
+    controller.enqueue(streamStart);
+    for (const part of textParts(["Другой вариант"])) controller.enqueue(part);
+    controller.enqueue(finishPart());
+    controller.close();
+    await reading;
+    const done = (await service.peekHistory("anna", chat.id)).messages.at(-1)!;
+    expect(done.id).toBe(peeked.id);
+    expect(JSON.stringify(done.parts)).toContain("Другой вариант");
+  });
+
+  /** Ответ модели, который пишется, пока тест его не закончит. */
+  function heldAnswer() {
+    let controller!: ReadableStreamDefaultController<LanguageModelV4StreamPart>;
+    const stream = new ReadableStream<LanguageModelV4StreamPart>({ start: (opened) => void (controller = opened) });
+    return {
+      stream,
+      finish(text: string) {
+        controller.enqueue(streamStart);
+        for (const part of textParts([text])) controller.enqueue(part);
+        controller.enqueue(finishPart());
+        controller.close();
+      },
+      fail: () => controller.error(new Error("модель упала")),
+    };
+  }
+
+  /** Чтение-история и браузерная после хода сходятся: последний — записанный ответ, без следа основы. */
+  async function settledHistories(service: Awaited<ReturnType<typeof widgetChat>>["service"], chatId: string) {
+    const peeked = (await service.peekHistory("anna", chatId)).messages.at(-1)!;
+    const browser = (await service.getHistory("anna", chatId)).messages.at(-1)!;
+    expect(peeked).toEqual(browser);
+    return peeked;
+  }
+
+  it("«Стоп» во время новой версии: после остановки чтение-история — записанный ответ, как у браузера", async () => {
+    const held = heldAnswer();
+    const { service, model } = widgetChat([step(widgetCall("w1", "ask_choice", CHOICE_INPUT)), say("Строю"), held.stream]);
+    const { chat } = await ask(service);
+    const first = await lastAnswer(service, chat.id);
+    await answerAndFinish(service, chat.id, "w1", { выбрано: "Про" });
+
+    const reading = readAll(await service.regenerate("anna", chat.id, first.id));
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(3));
+    const running = (await service.peekHistory("anna", chat.id)).messages.at(-1)!;
+    expect(toolPart(running, "w1")).toMatchObject({ output: { выбрано: "Про" } });
+    await service.stop("anna", chat.id);
+    await reading;
+    const stopped = await settledHistories(service, chat.id);
+    expect(stopped.id).toBe(running.id);
+    expect(toolPart(stopped, "w1")).toMatchObject({ output: { выбрано: "Про" } });
+  });
+
+  it("модель упала во время новой версии, потом «Повторить»: чтение-история показывает перенесённое и в повторе", async () => {
+    const failing = heldAnswer();
+    const retried = heldAnswer();
+    const { service, model } = widgetChat([step(widgetCall("w1", "ask_choice", CHOICE_INPUT)), say("Строю"), failing.stream, retried.stream]);
+    const { chat } = await ask(service);
+    const first = await lastAnswer(service, chat.id);
+    await answerAndFinish(service, chat.id, "w1", { выбрано: "Про" });
+
+    const reading = readAll(await service.regenerate("anna", chat.id, first.id));
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(3));
+    failing.fail();
+    await reading.catch(() => undefined);
+    const failed = await settledHistories(service, chat.id);
+    expect(failed.role).toBe("assistant");
+    expect(toolPart(failed, "w1")).toMatchObject({ output: { выбрано: "Про" } });
+
+    const again = readAll(await service.retry("anna", chat.id));
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(4));
+    const running = (await service.peekHistory("anna", chat.id)).messages.at(-1)!;
+    expect(running.role).toBe("assistant");
+    expect(running.id).not.toBe(failed.id);
+    expect(toolPart(running, "w1")).toMatchObject({ output: { выбрано: "Про" } });
+    retried.finish("Получилось");
+    await again;
+    const done = await settledHistories(service, chat.id);
+    expect(done.id).toBe(running.id);
+    expect(JSON.stringify(done.parts)).toContain("Получилось");
   });
 
   it("переделка остановленной новой версии тоже сохраняет ответы", async () => {

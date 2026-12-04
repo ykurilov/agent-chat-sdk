@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.118.1
+
+### Patch Changes
+
+- 1d176e3: Предел размера картинки — после ужатия в браузере; устойчивая раскладка поля ввода у порога; peekHistory во время «Переделать» показывает перенесённые ответы.
+- @ykurilov/agent-chat-messengers@0.118.1
+  - @ykurilov/agent-chat-sandbox@0.118.1
+  - @ykurilov/agent-chat-flows@0.118.1
+  - @ykurilov/agent-chat-mcp@0.118.1
+  - @ykurilov/agent-chat-skills@0.118.1
+  - @ykurilov/agent-chat-react@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes

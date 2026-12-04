@@ -1,5 +1,14 @@
 # @ykurilov/agent-chat-voice-dialog
 
+## 0.118.1
+
+### Patch Changes
+
+- Updated dependencies [1d176e3]
+  - @ykurilov/agent-chat-core@0.118.1
+  - @ykurilov/agent-chat-voice@0.118.1
+  - @ykurilov/agent-chat-react@0.118.1
+
 ## 0.118.0
 
 ### Patch Changes

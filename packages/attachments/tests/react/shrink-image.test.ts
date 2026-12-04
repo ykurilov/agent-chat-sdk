@@ -10,9 +10,14 @@ import type { DecodedImage, ImageCodec } from "../../src/react/shrink-image";
  */
 
 const MB = 1024 * 1024;
-const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const ascii = (text: string) => [...text].map((char) => char.charCodeAt(0));
+const word = (value: number) => [value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+const pngIhdr = ({ width, height }: { width: number; height: number }, colorType = 6) => [0, 0, 0, 13, ...ascii("IHDR"), ...word(width), ...word(height), 8, colorType, 0, 0, 0, 0, 0, 0, 0];
+const jpegFrame = ({ width, height }: { width: number; height: number }) => [0xff, 0xc0, 0, 17, 8, height >> 8, height & 0xff, width >> 8, width & 0xff, 3, ...new Array(9).fill(0)];
+/** Начало обычной картинки: стороны записаны, как у настоящего файла. Сколько пикселей на деле — решает кодек-двойник. */
+const PNG_HEAD = [...PNG_SIGNATURE, ...pngIhdr({ width: 4000, height: 3000 })];
+const JPEG_HEAD = [0xff, 0xd8, ...jpegFrame({ width: 4000, height: 3000 })];
 
 function fileOf(name: string, type: string, head: number[], size: number) {
   const bytes = new Uint8Array(size);
@@ -111,7 +116,7 @@ describe("ужатие картинки в браузере до отправк�
 
   it.each([
     ["GIF (бывает анимированным)", fileOf("cat.gif", "image/gif", ascii("GIF89a"), 6 * MB)],
-    ["анимированный PNG", fileOf("cat.png", "image/png", [...PNG_HEAD, ...ascii("\0\0\0\x08acTL"), ...ascii("IDAT")], 6 * MB)],
+    ["анимированный PNG", fileOf("cat.png", "image/png", [...PNG_SIGNATURE, ...ascii("\0\0\0\x08acTL"), ...ascii("IDAT")], 6 * MB)],
     ["анимированный WebP", fileOf("cat.webp", "image/webp", [...ascii("RIFF\0\0\0\0WEBPVP8X"), ...ascii("\0\0\0\0ANIM")], 6 * MB)],
     ["PDF", fileOf("doc.pdf", "application/pdf", ascii("%PDF-1.7"), 6 * MB)],
   ])("%s — не трогается", async (_, file) => {
@@ -145,7 +150,7 @@ function jpegWithOrientation(orientation: number, stored: { width: number; heigh
 /** PNG: подпись, IHDR с типом цвета, потом IDAT — заголовок без прозрачности читается точно. */
 function pngOfColorType(colorType: number, size: number) {
   const ihdr = [0, 0, 0, 13, ...ascii("IHDR"), 0, 0, 0x0b, 0xb8, 0, 0, 0x0b, 0xb8, 8, colorType, 0, 0, 0, 0, 0, 0, 0];
-  return fileOf("pic.png", "image/png", [...PNG_HEAD, ...ihdr, 0, 0, 0, 0, ...ascii("IDAT")], size);
+  return fileOf("pic.png", "image/png", [...PNG_SIGNATURE, ...ihdr, 0, 0, 0, 0, ...ascii("IDAT")], size);
 }
 
 describe("ужатие: поворот по EXIF, прозрачность, срок и отмена", () => {
@@ -162,6 +167,63 @@ describe("ужатие: поворот по EXIF, прозрачность, ср
     const { codec, decode } = fakeCodec({ width: 4032, height: 3024 });
     const photo = jpegWithOrientation(3, { width: 4032, height: 3024 }, 6 * MB);
     expect(await shrinkImageForUpload(photo, { codec })).toBe(photo);
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("пикселей по заголовку больше предела — картинка не разбирается: память телефона не тратится", async () => {
+    const { codec, decode } = fakeCodec({ width: 16000, height: 16000 });
+    const sides = [0, 0, 0x3e, 0x80];
+    const ihdr = [0, 0, 0, 13, ...ascii("IHDR"), ...sides, ...sides, 8, 2, 0, 0, 0, 0, 0, 0, 0];
+    const huge = fileOf("huge.png", "image/png", [...PNG_SIGNATURE, ...ihdr, 0, 0, 0, 0, ...ascii("IDAT")], 8 * MB);
+    expect(await shrinkImageForUpload(huge, { codec })).toBe(huge);
+    expect(decode).not.toHaveBeenCalled();
+    const jpeg = jpegWithOrientation(1, { width: 16000, height: 16000 }, 8 * MB);
+    expect(await shrinkImageForUpload(jpeg, { codec })).toBe(jpeg);
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("простой WebP: стороны VP8 и VP8L читаются — огромный не разбирается, обычный ужимается", async () => {
+    const riff = (chunk: string, data: number[]) => [...ascii("RIFF\0\0\0\0WEBP"), ...ascii(chunk), 0, 0, 0, 0, ...data];
+    const le14 = (value: number) => [value & 0xff, value >> 8];
+    const lossy = ({ width, height }: { width: number; height: number }) => riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, ...le14(width), ...le14(height)]);
+    const lossless = ({ width, height }: { width: number; height: number }) => {
+      const bits = (width - 1) | ((height - 1) << 14);
+      return riff("VP8L", [0x2f, bits & 0xff, (bits >>> 8) & 0xff, (bits >>> 16) & 0xff, (bits >>> 24) & 0xff]);
+    };
+    for (const head of [lossy({ width: 16000, height: 16000 }), lossless({ width: 16000, height: 16000 })]) {
+      const { codec, decode } = fakeCodec({ width: 16000, height: 16000 });
+      const huge = fileOf("huge.webp", "image/webp", head, 30 * MB);
+      expect(await shrinkImageForUpload(huge, { codec })).toBe(huge);
+      expect(decode).not.toHaveBeenCalled();
+    }
+    for (const head of [lossy({ width: 4000, height: 3000 }), lossless({ width: 4000, height: 3000 })]) {
+      const { codec, decode } = fakeCodec({ width: 4000, height: 3000 });
+      const photo = fileOf("photo.webp", "image/webp", head, 8 * MB);
+      expect(await shrinkImageForUpload(photo, { codec })).not.toBe(photo);
+      expect(decode).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("кадр JPEG дальше начала файла (длинные метаданные) находится — граница по пикселям работает до разбора", async () => {
+    // Куски метаданных по 64 КБ: кадр оказывается за первыми 256 КБ файла.
+    const filler = new Array(65_533).fill(0);
+    const app2 = [0xff, 0xe2, 0xff, 0xff, ...filler];
+    const metadata = [...app2, ...app2, ...app2, ...app2, ...app2];
+    expect(metadata.length + 2).toBeGreaterThan(256 * 1024);
+    const huge = fileOf("huge.jpg", "image/jpeg", [0xff, 0xd8, ...metadata, ...jpegFrame({ width: 16000, height: 16000 })], 30 * MB);
+    const big = fakeCodec({ width: 16000, height: 16000 });
+    expect(await shrinkImageForUpload(huge, { codec: big.codec })).toBe(huge);
+    expect(big.decode).not.toHaveBeenCalled();
+
+    const photo = fileOf("photo.jpg", "image/jpeg", [0xff, 0xd8, ...metadata, ...jpegFrame({ width: 4000, height: 3000 })], 8 * MB);
+    const usual = fakeCodec({ width: 4000, height: 3000 });
+    expect(await shrinkImageForUpload(photo, { codec: usual.codec })).not.toBe(photo);
+  });
+
+  it("сторон в заголовке нет (файл испорчен) — не разбирается: сколько памяти займёт, не узнать", async () => {
+    const { codec, decode } = fakeCodec({ width: 4000, height: 3000 });
+    const broken = fileOf("broken.jpg", "image/jpeg", [0xff, 0xd8, 0xff, 0xe0], 8 * MB);
+    expect(await shrinkImageForUpload(broken, { codec })).toBe(broken);
     expect(decode).not.toHaveBeenCalled();
   });
 

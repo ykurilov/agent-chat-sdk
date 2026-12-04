@@ -1,5 +1,5 @@
 import { JPEG_QUALITIES, MAX_IMAGE_SIDE, MAX_INPUT_PIXELS, fitsImageBytes, shrunkSides, sidesWithinLimit } from "../image-limits";
-import { IMAGE_HEADER_BYTES, readImageHeader } from "./image-header";
+import { readImageHeaderOf } from "./image-header";
 
 type EncodedType = "image/png" | "image/jpeg";
 
@@ -20,6 +20,20 @@ export type ImageCodec = { decode: (file: Blob) => Promise<DecodedImage> } | nul
 /** Форматы, которые ужимаются в браузере. GIF не трогаем: он бывает анимированным — его разберёт сервер. */
 const SHRINKABLE = new Set(["image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/x-png", "image/webp"]);
 
+/**
+ * Больше этого исходник в браузере не ужимается: картинка в пределе пикселей (`MAX_INPUT_PIXELS`) даже без сжатия
+ * (4 байта на пиксель) весит меньше. Файл крупнее — заведомо не по силам телефону, его проверяют как обычный файл.
+ */
+export const MAX_SHRINK_SOURCE_BYTES = MAX_INPUT_PIXELS * 4;
+
+/**
+ * Ужмёт ли браузер этот файл до отправки: формат подходит, кодек есть, исходник не заведомо огромный. Такую картинку
+ * предел размера файла касается уже после ужатия.
+ */
+export function shrinksInBrowser(file: Pick<File, "type" | "size">, codec: ImageCodec): boolean {
+  return codec !== null && SHRINKABLE.has(file.type.toLowerCase()) && file.size <= MAX_SHRINK_SOURCE_BYTES;
+}
+
 /** Дольше этого ужатие не ждём: уходит исходник. Зависший разбор не держит очередь загрузок. */
 export const SHRINK_DEADLINE_MS = 20_000;
 
@@ -39,22 +53,43 @@ export interface ShrinkOptions {
  * браузер не умеет, не повернул фото по EXIF, что-то упало, отмена или срок `deadlineMs` — уходит исходный файл, сервер
  * ужмёт его сам. Итог не больше исходника. Сменился формат — сменилось и расширение в имени файла.
  */
-export async function shrinkImageForUpload(
+export async function shrinkImageForUpload(file: File, options: ShrinkOptions = {}): Promise<File> {
+  return (await shrinkImage(file, options)).file;
+}
+
+/**
+ * Итог ужатия. `failed` — ужатие сорвалось (разбор упал, не хватило памяти, срок, отмена) и отдан исходник: повтор может
+ * получиться. Исходник по правилам (уже в пределах, анимация, поворот, пикселей больше предела) — не сбой.
+ */
+export interface ShrinkResult {
+  file: File;
+  failed: boolean;
+}
+
+/** То же, что `shrinkImageForUpload`, но с отметкой, сорвалось ли ужатие. */
+export async function shrinkImage(
   file: File,
   { codec = browserImageCodec(), acceptedMediaTypes, signal, deadlineMs = SHRINK_DEADLINE_MS }: ShrinkOptions = {},
-): Promise<File> {
-  if (!codec || !SHRINKABLE.has(file.type.toLowerCase()) || signal?.aborted) return file;
+): Promise<ShrinkResult> {
+  if (!codec || !SHRINKABLE.has(file.type.toLowerCase())) return { file, failed: false };
+  if (signal?.aborted) return { file, failed: true };
   // Своя остановка на отмену и на срок: работа бросается на следующем шаге, ответ — сразу исходник.
   const stop = new AbortController();
   const abort = () => stop.abort();
   signal?.addEventListener("abort", abort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const gaveUp = new Promise<File>((resolve) => {
+  const gaveUp = new Promise<ShrinkResult>((resolve) => {
     timer = setTimeout(abort, deadlineMs);
-    stop.signal.addEventListener("abort", () => resolve(file), { once: true });
+    stop.signal.addEventListener("abort", () => resolve({ file, failed: true }), { once: true });
   });
   try {
-    return await Promise.race([shrink(file, codec, acceptedMediaTypes, stop.signal), gaveUp]);
+    return await Promise.race([
+      shrink(file, codec, acceptedMediaTypes, stop.signal).then(
+        (shrunk) => ({ file: shrunk, failed: false }),
+        () => ({ file, failed: true }),
+      ),
+      gaveUp,
+    ]);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
@@ -68,12 +103,15 @@ async function shrink(file: File, codec: NonNullable<ImageCodec>, acceptedMediaT
   };
   let decoded: DecodedImage | undefined;
   try {
-    const header = readImageHeader(new Uint8Array(await file.slice(0, IMAGE_HEADER_BYTES).arrayBuffer()));
+    const header = await readImageHeaderOf(file);
     alive();
     if (header.animated) return file;
     // Фото, повёрнутое по EXIF: в новом JPEG поворота нет, поэтому пиксели должны быть уже повёрнуты браузером.
     // Поворот на 180° и отражения по сторонам не проверить — такое фото уходит как есть.
     if (header.orientation >= 2 && header.orientation <= 4) return file;
+    // Пикселей больше предела видно уже по заголовку: такая картинка не разбирается, память не тратится. Сторон в
+    // заголовке нет — файл испорчен, и сколько памяти займёт разбор, не узнать: его разберёт сервер.
+    if (!header.storedSize || header.storedSize.width * header.storedSize.height > MAX_INPUT_PIXELS) return file;
     decoded = await codec.decode(file);
     alive();
     const { width, height } = decoded;
@@ -92,8 +130,6 @@ async function shrink(file: File, codec: NonNullable<ImageCodec>, acceptedMediaT
       if (found) return found.size < file.size ? new File([found], nameFor(file.name, found.type), { type: found.type, lastModified: file.lastModified }) : file;
       if (size.width === 1 && size.height === 1) return file;
     }
-  } catch {
-    return file;
   } finally {
     decoded?.close();
   }

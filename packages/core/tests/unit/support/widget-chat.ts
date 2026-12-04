@@ -24,11 +24,12 @@ export const widgetCall = (toolCallId: string, toolName: string, input: unknown)
 export const step = (...calls: LanguageModelV4StreamPart[]): LanguageModelV4StreamPart[] => [streamStart, ...calls, finishPart("tool-calls")];
 
 /** Модель: на каждый вызов берёт следующий сценарий (`Error` — запрос падает ею); после списка — короткий текст «Готово». */
-export function scriptedModel(scripts: Array<LanguageModelV4StreamPart[] | Error>) {
+export function scriptedModel(scripts: Array<LanguageModelV4StreamPart[] | Error | ReadableStream<LanguageModelV4StreamPart>>) {
   let call = 0;
   return mockModel(() => {
     const script = scripts[call++];
     if (script instanceof Error) throw script;
+    if (script instanceof ReadableStream) return script;
     return streamOf(script ?? [streamStart, ...textParts(["Готово"]), finishPart()]);
   });
 }
@@ -43,7 +44,7 @@ export interface WidgetChatSetup {
   service?: Partial<ChatServiceOptions>;
 }
 
-export function widgetChat(scripts: Array<LanguageModelV4StreamPart[] | Error>, setup: WidgetChatSetup = {}) {
+export function widgetChat(scripts: Parameters<typeof scriptedModel>[0], setup: WidgetChatSetup = {}) {
   const model = scriptedModel(scripts);
   const storage = setup.storage ?? createInMemoryChatStorage();
   const logError = vi.fn<(message: string) => void>();

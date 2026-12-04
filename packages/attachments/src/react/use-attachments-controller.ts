@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AttachmentsController, AttachmentsPlugin, ComposerAttachmentItem, ServerFileDraft } from "@ykurilov/agent-chat-react";
 import { russianAttachmentsLabels } from "./labels";
 import type { AttachmentErrorKind, AttachmentsLabels } from "./labels";
-import { browserImageCodec, shrinkImageForUpload } from "./shrink-image";
-import type { ImageCodec } from "./shrink-image";
+import { browserImageCodec, shrinkImage, shrinksInBrowser } from "./shrink-image";
+import type { ImageCodec, ShrinkResult } from "./shrink-image";
 import { UploadStalledError, defaultUploadDeadlines, isBrowserOwnFetch, uploadFile } from "./upload-file";
 import type { UploadDeadlines } from "./upload-file";
 
@@ -52,6 +52,10 @@ interface FieldItem extends ComposerAttachmentItem {
   mediaType?: string;
   textTokens?: number;
   errorKind?: AttachmentErrorKind;
+  /** Браузер не пропустил файл больше этого предела: отказ показывается с пределом, как при выборе файла. */
+  overLimitBytes?: number;
+  /** Ужатие сорвалось (сбой, память, срок), а исходник больше предела: «Повторить» ужимает заново. */
+  shrinkFailed?: boolean;
 }
 
 const errorKinds: readonly AttachmentErrorKind[] = ["unsupported_type", "too_large", "empty", "no_text", "unreadable", "too_many_unsent", "busy"];
@@ -59,6 +63,10 @@ const errorKinds: readonly AttachmentErrorKind[] = ["unsupported_type", "too_lar
 const retryableKinds = new Set<AttachmentErrorKind>(["other", "busy", "stalled", "expired"]);
 /** Отказы сервера, после которых файла на сервере уже нет: его нужно загрузить снова. */
 const goneKinds = new Set(["attachment_expired", "attachment_not_found"]);
+
+function retryable(item: FieldItem): boolean {
+  return item.shrinkFailed === true || retryableKinds.has(item.errorKind ?? "other");
+}
 
 /**
  * Сервер пускает человека не больше чем на 3 загрузки сразу: с запасом грузим по две, остальные ждут в очереди. Канал
@@ -81,6 +89,12 @@ export interface AttachmentsControllerInput {
   imageCodec?: ImageCodec;
   /** Срок ужатия картинки в браузере, мс; по умолчанию `SHRINK_DEADLINE_MS`. */
   shrinkDeadlineMs?: number;
+}
+
+/** Превью картинки: адрес файла в памяти браузера, который поле освобождает само. */
+function previewOf(file: Blob): { previewUrl: string; ownedPreview: string } {
+  const previewUrl = URL.createObjectURL(file);
+  return { previewUrl, ownedPreview: previewUrl };
 }
 
 /** Capture the transport without making Window.fetch a method of FieldItem (illegal browser receiver). */
@@ -251,13 +265,15 @@ export function useAttachmentsController(
       const { maxFiles, maxFileBytes } = settingsRef.current;
       let notice: string | undefined;
       const added: Array<{ item: FieldItem; file: File }> = [];
+      const codec = latest.current.imageCodec === undefined ? browserImageCodec() : latest.current.imageCodec;
       for (const file of files) {
         // Файлы с ошибкой не занимают места: на сервере их нет, а убрать их человек может и потом.
         if (itemsRef.current.filter((item) => item.status !== "error").length + added.length >= maxFiles) {
           notice = text.tooManyFiles(maxFiles);
           break;
         }
-        if (file.size > maxFileBytes) {
+        // Картинку, которую ужмёт браузер, предел касается после ужатия: снимок Retina в 21 МБ уходит файлом в сотни КБ.
+        if (file.size > maxFileBytes && !shrinksInBrowser(file, codec)) {
           notice = text.fileTooLarge(file.name, maxFileBytes);
           continue;
         }
@@ -281,7 +297,8 @@ export function useAttachmentsController(
             status: refused ? "error" : "uploading",
             ...(refused && { errorKind: "unsupported_type" as const }),
             abort: new AbortController(),
-            ...(isImage && (() => { const previewUrl = URL.createObjectURL(file); return { previewUrl, ownedPreview: previewUrl }; })()),
+            // Превью большого исходника заняло бы память так же, как разбор: у него превью появится из ужатой копии.
+            ...(isImage && file.size <= maxFileBytes && previewOf(file)),
           },
         });
       }
@@ -290,8 +307,9 @@ export function useAttachmentsController(
       commit([...itemsRef.current, ...added.map(({ item }) => item)]);
       for (const { item, file } of added) {
         if (item.status !== "uploading") continue;
-        // Картинка ужимается в браузере в свою очередь загрузки: до неё память не занята. Ужатая помнится для повтора.
-        let prepared: Promise<File> | undefined;
+        // Картинка ужимается в браузере в свою очередь загрузки: до неё память не занята. Ужатая помнится для повтора,
+        // сорвавшееся ужатие — нет: повтор попробует снова.
+        let prepared: Promise<ShrinkResult> | undefined;
         // Загрузки уходят в порядке выбора файлов: картинка, которая ужалась быстрее, не обгоняет предыдущий файл.
         const turn = sendTurn.current;
         let myTurnPassed!: () => void;
@@ -300,21 +318,33 @@ export function useAttachmentsController(
         const prepareAndUpload = async (current: FieldItem) => {
           if (current.abort.signal.aborted) return;
           let ready = file;
-          const codec = latest.current.imageCodec === undefined ? browserImageCodec() : latest.current.imageCodec;
           // Браузер не умеет ужимать — файл уходит сразу, без лишнего шага.
           if (current.kind === "image" && codec) {
             // Ужатие со сроком и отменой: зависший разбор не держит место в очереди, убранный файл не ужимается дальше.
             // Отменённое ужатие не запоминается — повтор начнёт его заново.
-            const shrinking = (prepared ??= shrinkImageForUpload(file, {
+            const shrinking = (prepared ??= shrinkImage(file, {
               codec,
               signal: current.abort.signal,
               ...(latest.current.shrinkDeadlineMs !== undefined && { deadlineMs: latest.current.shrinkDeadlineMs }),
               ...(settingsRef.current.acceptedMediaTypes && { acceptedMediaTypes: settingsRef.current.acceptedMediaTypes }),
             }));
-            ready = await shrinking;
-            if (current.abort.signal.aborted && prepared === shrinking) prepared = undefined;
+            const result = await shrinking;
+            if (result.failed && prepared === shrinking) prepared = undefined;
             if (current.abort.signal.aborted) return;
+            ready = result.file;
+            // Сорвалось, а исходник больше предела: сервер его не примет — грузить незачем, но повтор может ужать.
+            if (result.failed && ready.size > settingsRef.current.maxFileBytes) {
+              update(current.id, { status: "error", errorKind: "too_large", overLimitBytes: settingsRef.current.maxFileBytes, shrinkFailed: true });
+              return;
+            }
           }
+          // Ужатие отработало, а файл всё равно больше предела: отказ окончательный.
+          if (ready.size > settingsRef.current.maxFileBytes) {
+            update(current.id, { status: "error", errorKind: "too_large", overLimitBytes: settingsRef.current.maxFileBytes });
+            return;
+          }
+          const shown = itemsRef.current.find((candidate) => candidate.id === current.id);
+          if (current.kind === "image" && shown && !shown.ownedPreview) update(current.id, previewOf(ready));
           await turn;
           myTurnPassed();
           if (current.abort.signal.aborted) return;
@@ -388,9 +418,9 @@ export function useAttachmentsController(
     (id: string) => {
       const item = itemsRef.current.find((candidate) => candidate.id === id);
       const restart = restarts.current.get(id);
-      if (!item || item.status !== "error" || !restart || !retryableKinds.has(item.errorKind ?? "other")) return;
+      if (!item || item.status !== "error" || !restart || !retryable(item)) return;
       // Файл на сервере (если был) уже не годится: загрузка начинается с начала.
-      const { errorKind: _error, progress: _progress, serverId: _server, ...rest } = item;
+      const { errorKind: _error, progress: _progress, serverId: _server, overLimitBytes: _limit, shrinkFailed: _shrink, ...rest } = item;
       const fresh: FieldItem = { ...rest, status: "uploading", abort: new AbortController() };
       commit(itemsRef.current.map((candidate) => (candidate.id === id ? fresh : candidate)));
       setProblem(undefined);
@@ -479,7 +509,10 @@ export function useAttachmentsController(
   const tooMuchText = totalTextTokens > settings.maxMessageTextTokens;
   const modelBlind = modelSeesImages === false && !settings.imagesForBlindModels && items.some((item) => item.kind === "image");
   const notice =
-    (failed && labels.fileProblem(failed.fileName, labels.errors[failed.errorKind ?? "other"])) ||
+    (failed &&
+      (failed.overLimitBytes !== undefined
+        ? labels.fileTooLarge(failed.fileName, failed.overLimitBytes)
+        : labels.fileProblem(failed.fileName, labels.errors[failed.errorKind ?? "other"]))) ||
     problem ||
     (tooMuchText ? labels.tooMuchText : undefined) ||
     (modelBlind ? labels.modelBlind : undefined);
@@ -487,10 +520,13 @@ export function useAttachmentsController(
   return {
     addServerFiles,
     composer: {
-      items: items.map(({ id, name, kind, previewUrl, status, progress, errorKind }) => ({
-        id, name, kind, status, ...(previewUrl && { previewUrl }), ...(status === "uploading" && progress !== undefined && { progress }),
-        ...(status === "error" && retryableKinds.has(errorKind ?? "other") && restarts.current.has(id) && { onRetry: () => onRetry(id) }),
-      })),
+      items: items.map((item) => {
+        const { id, name, kind, previewUrl, status, progress } = item;
+        return {
+          id, name, kind, status, ...(previewUrl && { previewUrl }), ...(status === "uploading" && progress !== undefined && { progress }),
+          ...(status === "error" && retryable(item) && restarts.current.has(id) && { onRetry: () => onRetry(id) }),
+        };
+      }),
       onAddFiles,
       onRemove,
       accept: settings.accept,

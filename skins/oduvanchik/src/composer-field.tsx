@@ -5,7 +5,7 @@ import type { ChatSkin } from "@ykurilov/agent-chat-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, DragEvent, ReactNode } from "react";
 import { ComposerSettings } from "./composer-settings";
-import { useCrowdedRow } from "./composer-row";
+import { naturalWidth, useCrowdedRow } from "./composer-row";
 
 /**
  * Курсор остался внутри поля. `dragleave` приходит и при переходе на дочерний элемент: тогда цель — внутри поля.
@@ -39,8 +39,9 @@ export function ComposerField(props: Props) {
     const style = getComputedStyle(element);
     const inner = element.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
     const gap = parseFloat(style.columnGap) || 0;
-    const add = addRoot.current?.offsetWidth ?? 0;
-    return { inner, controls: add + (bar.current?.offsetWidth ?? 0) + gap * (add ? 2 : 1) };
+    // Полная ширина кнопок: в любой раскладке одна и та же, сжатие в тесной строке её не меняет.
+    const add = naturalWidth([addRoot.current]);
+    return { inner, controls: add + naturalWidth([bar.current]) + gap * (add ? 2 : 1) };
   }, inline);
   const field = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);

@@ -1,5 +1,14 @@
 # @ykurilov/agent-chat-attachments
 
+## 0.118.1
+
+### Patch Changes
+
+- 1d176e3: Предел размера картинки — после ужатия в браузере; устойчивая раскладка поля ввода у порога; peekHistory во время «Переделать» показывает перенесённые ответы.
+- Updated dependencies [1d176e3]
+  - @ykurilov/agent-chat-core@0.118.1
+  - @ykurilov/agent-chat-react@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes

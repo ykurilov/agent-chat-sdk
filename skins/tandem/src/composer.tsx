@@ -12,7 +12,7 @@ import { TandemVoiceDialogPanel } from "./voice-dialog-panel";
 import { TandemSkinLabels } from "./tandem-labels";
 import { useUploadProgress } from "./upload-progress";
 import { useUploadRetry } from "./upload-retry";
-import { useCrowdedRow } from "./composer-row";
+import { naturalWidth, useCrowdedRow } from "./composer-row";
 
 /** Меню провайдеров и подменю моделей стоят рядом и вместе шире узкого экрана телефона. */
 const narrowScreenQuery = "(max-width: 30rem)";
@@ -149,8 +149,9 @@ function measureRow(wrapper: HTMLElement) {
   if (!frame || !row) return null;
   const style = getComputedStyle(frame);
   const inner = frame.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const clip = [...row.querySelectorAll(":scope > button")].reduce((sum, button) => sum + (button as HTMLElement).offsetWidth, 0);
-  const group = (row.querySelector(":scope > div") as HTMLElement | null)?.offsetWidth ?? 0;
+  // Полная ширина: группа справа и кнопки приложения в ней умеют сжиматься, а решение не должно зависеть от раскладки.
+  const clip = naturalWidth([...row.querySelectorAll<HTMLElement>(":scope > button")]);
+  const group = naturalWidth([row.querySelector<HTMLElement>(":scope > div")]);
   return { inner, controls: clip + group + (clip ? 16 : 8) };
 }
 

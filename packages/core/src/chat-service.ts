@@ -1592,8 +1592,12 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   let staleSweep: StaleSweep | null = null;
   // Повтор пачек остаётся явной startup-операцией; автоматический обход сам не начинает ходов.
   let recoverBurstsOnSweep = false;
-  /** Продолжающийся после подтверждения ответ, каким он был до продолжения: его куски дописываются на клиенте. */
-  const resumeBases = new Map<string, AgentChatMessage>();
+  /**
+   * Продолжающийся ответ, каким он был до продолжения: после подтверждения его куски дописываются на клиенте.
+   * `streamed` — сосед после «Повторить» или «Переделать» с переносом: клиент получает скопированные шаги потоком (и при
+   * переподключении), поэтому в его истории основы нет. Чтение-история (`peekHistory`) потока не имеет и показывает основу.
+   */
+  const resumeBases = new Map<string, { message: AgentChatMessage; streamed: boolean }>();
   const compaction = createCompactionService({
     storage,
     catalog: options.catalog,
@@ -2159,6 +2163,8 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     // Поправки после идущего ответа ещё не взяты: в ленте они идут отдельно, с пометкой. Ход уже передан поправкам —
     // прежний ответ записан целиком и дочитывается из реестра: он и поправки — обычная лента.
     const runningAnswerId = handOffs.has(chatId) ? null : runningId;
+    const recordedBase = resumeBases.get(chatId);
+    const base = recordedBase && recordedBase.message.id === runningAnswerId && (!recordedBase.streamed || !write) ? recordedBase.message : undefined;
     const runningAt = runningAnswerId === null ? -1 : branch.findIndex((message) => message.id === runningAnswerId);
     const shown = runningAt < 0 ? branch : branch.slice(0, runningAt + 1);
     const pending = runningAt < 0 ? [] : branch.slice(runningAt + 1);
@@ -2180,8 +2186,8 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       messages: visible(
         publicMessages(
           shown
-            .filter((message) => includeRunning || message.id !== runningAnswerId || resumeBases.get(chatId)?.id === runningAnswerId)
-            .map((message) => (message.id === runningAnswerId && !includeRunning ? resumeBases.get(chatId)! : markedUndelivered(toAgentChatMessage(message)))),
+            .filter((message) => includeRunning || message.id !== runningAnswerId || base !== undefined)
+            .map((message) => (message.id === runningAnswerId && !includeRunning ? base! : markedUndelivered(toAgentChatMessage(message)))),
           hiddenStateKey,
           screenNotices,
         ),
@@ -2506,7 +2512,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   /**
    * Запускает ход. Без `resume` — новый ответ на последнее сообщение `branch`; с `resume` — продолжение ответа,
    * который ждал подтверждения (он последний в `branch`, решения в нём уже отмечены). С `replay` продолжается
-   * ответ-сосед после «Повторить»: клиент получает его скопированные шаги потоком, поэтому основы для истории не нужно.
+   * ответ-сосед после «Повторить»: клиент получает его скопированные шаги потоком, поэтому основу видит только чтение-история.
    */
   async function launchTurn(
     userId: string,
@@ -2571,7 +2577,6 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     const resumeMessage = launch.resume && toAgentChatMessage(launch.resume);
     // Ход на поправку продолжает ответ перед ней; продолжаемый ответ (подтверждение, «Повторить») уже последний в ветке.
     const continuedAnswerIds = continuedAnswerIdsOf(launch.resume ? branch.slice(0, -1) : branch);
-    if (resumeMessage && !launch.replay) resumeBases.set(chatId, resumeMessage);
     const toolQueue = chatToolQueues.get(chatId) ?? createToolQueue();
     chatToolQueues.set(chatId, toolQueue);
     const turnThoughtTitles = await thoughtTitlesForTurn(chat.ownerId, chatId, answerId, branch);
@@ -2743,6 +2748,9 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       liveTurn.end();
       throw error;
     }
+    // Основа — только у хода, который пошёл: его конец (`onFinished`) её и уберёт. Сорвавшийся до этого запуск следа
+    // не оставляет и не затирает основу чужого идущего хода.
+    if (resumeMessage && registry.runningMessageId(chatId) === answerId) resumeBases.set(chatId, { message: resumeMessage, streamed: launch.replay === true });
     const { finished } = started;
     steeringTurn = steering.begin(chatId, answerId);
     if (stopsWhileStarting.delete(chatId)) registry.abort(chatId);

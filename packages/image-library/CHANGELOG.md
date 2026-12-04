@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-image-library
 
+## 0.118.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-react@0.118.1
+
 ## 0.118.0
 
 ### Patch Changes
