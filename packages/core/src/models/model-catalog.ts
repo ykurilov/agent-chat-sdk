@@ -191,6 +191,10 @@ export interface ProviderRequestOptions {
 export interface ProviderConnectionOptions {
   /** Свой `fetch` — для записи запросов в живых проверках. */
   fetch?: typeof globalThis.fetch;
+  /** Журнал перехода на запасной прокси (`ProviderConnection.fallback`); нет — `console.error`. */
+  logError?: (message: string) => void;
+  /** Журнал возврата на основной прокси; нет — `console.info`. */
+  logInfo?: (message: string) => void;
 }
 
 /**
@@ -213,6 +217,36 @@ export interface ProviderConnection {
    * выбрать его в чате. Как маршрут по умолчанию (`defaultChoice`) и запасной (`providerFallback`) он работает обычно.
    */
   hiddenFromMenu?: boolean;
+  /**
+   * Запасной путь, когда основной не отвечает: соединение не установлено или оборвано, вышел срок попытки, модель
+   * молчит до ответа, прокси ответил 502–504 не JSON. Ответ провайдера с ошибкой — не повод переключаться. После перехода
+   * основной остывает 5 минут, потом одна проба. Запрос, который мог дойти до провайдера, сам не повторяется.
+   * Переход пишется в `logError`, возврат — в `logInfo`.
+   */
+  fallback?: ProviderFallbackConnection;
+}
+
+/**
+ * Запасной путь к провайдеру: обратный прокси (`baseURL`, `headers` — как у основного) или обычный прокси (`proxy`),
+ * через который запросы идут на стандартный адрес провайдера (или на `baseURL`, если он задан).
+ */
+export interface ProviderFallbackConnection {
+  /** Адрес API через запасной обратный прокси. Нет — стандартный адрес провайдера (тогда нужен `proxy`). */
+  baseURL?: string;
+  /** Заголовки запасного прокси вместо заголовков основного. Значения — секреты. */
+  headers?: Record<string, string>;
+  /**
+   * Обычный прокси, только сервер Node: `http://логин:пароль@хост:порт` (HTTP CONNECT) или
+   * `socks5://логин:пароль@хост:порт`. Логин и пароль — секреты: вычищаются из ошибок и журналов.
+   */
+  proxy?: string;
+  /**
+   * Срок каждой попытки (основного и запасного) до заголовков ответа, мс; вышел — переход на запасной. Число — оба срока;
+   * объект — свои: `stream` для потока модели (по умолчанию 30 000 — короче молчания модели до первого куска, чтобы
+   * переход успел в том же ходе) и `other` для вызовов без потока — сжатие, память (по умолчанию 600 000: заголовки там
+   * приходят только с готовым ответом). 0 — без своего срока. Уже идущий ответ срок не обрывает.
+   */
+  attemptTimeoutMs?: number | { stream?: number; other?: number };
 }
 
 export interface ProviderDescription {
@@ -256,7 +290,7 @@ export interface ProviderDescription {
    * Нужен провайдерам, у которых отменённый запрос дорабатывает и оплачивается (OpenRouter у части моделей).
    */
   generationUsage?: GenerationUsage;
-  /** Подключение через прокси, если задано: по нему вычищаются секреты заголовков. */
+  /** Подключение через прокси, если задано: по нему вычищаются секреты заголовков и запасного пути. */
   connection?: ProviderConnection;
   /**
    * Провайдер передаёт модели картинку из результата инструмента картинкой (часть `file` SDK). Нет — ядро никогда не
@@ -512,10 +546,11 @@ export function resolveLanguageModel(
   { profile, provider, providerModelId }: ResolvedModel,
   env: Record<string, string | undefined>,
   fetch?: typeof globalThis.fetch,
+  log: Pick<ProviderConnectionOptions, "logError" | "logInfo"> = {},
 ): LanguageModel {
   const apiKey = env[provider.apiKeyEnv];
   if (!apiKey) throw new MissingProviderKeyError(provider.id, provider.apiKeyEnv);
-  const model = provider.createLanguageModel(providerModelId, apiKey, { fetch });
+  const model = provider.createLanguageModel(providerModelId, apiKey, { fetch, ...log });
   const options = profileProviderOptions(profile, provider);
   // Строка — id модели шлюза SDK; каталог отдаёт готовые модели, строка сюда не приходит.
   if (!options || typeof model === "string") return model;

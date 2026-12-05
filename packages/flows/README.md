@@ -42,7 +42,7 @@ flow.start();
 | `store` | `memoryFlowStore()`, `sqliteFlowStore(path)`, `postgresFlowStore(pool)` | обязательна |
 | `judge.fallback` | запасная модель судьи из каталога | обязательна |
 | `judge.model`, `judge.threshold`, `judge.timeoutMs` | основной судья, порог «выполнено», срок | decision-1, 0,7, 5000 мс |
-| `judge.openrouter` | `{ apiKey, baseUrl, headers, fetch }`: свой прокси, его заголовки и свой `fetch` для запросов судьи (приложение само видит сбой и переключает прокси) | из окружения |
+| `judge.openrouter` | `{ apiKey, baseUrl, headers, fetch, fallback }`: свой прокси, его заголовки, свой `fetch` для запросов судьи и запасной прокси `fallback` (`{ baseURL, headers }` или `{ proxy: "socks5://…" }`, правила как у `ProviderConnection.fallback` ядра: судья сам переходит на запасной, когда основной не отвечает; срок попытки по умолчанию — 80 % `timeoutMs`) | из окружения |
 | `firstMessages` | тихие часы, потолок в сутки, `canWriteNow`; `false` — без часов и потолка. `canWriteNow` → `false` — «не сейчас», касание через час, `{ retryAt }` — в свой момент; конец разговора от него не зависит. «Дни и время» сценария главнее | 21:00–09:00, 3 в сутки |
 | `transitionMode` | режим для новых запусков; `loadFlow` может переопределить, закрепляется в чате | `rails` |
 | `judge.textModel` | модель, которая возвращает вероятность и собственный текстовый довод; вместо Decision | выключено |
@@ -58,6 +58,7 @@ flow.start();
 | `pause.staffSilenceHours` | через сколько часов молчания сотрудника пауза снимается сама | 2 |
 | `timers` | `tickMs` — как часто смотреть таймеры, `leaseMs` — аренда копией сервера | 15 000 и 60 000 мс |
 | `logError` | строки журнала | `console.error` |
+| `logInfo` | служебные сведения: возврат судьи на основной прокси | `console.info` |
 | `now` | часы: тесты подменяют время целиком | сейчас |
 
 Что есть у `flow`: `withChat`, `attach`, `start`, `stop`, `settled`, `signal`, `adopt`, `end`, `admit`, `pause`, `resume`,
@@ -171,7 +172,7 @@ checks })`. Поля приложения для карточки и попут�
 
 `await flow.judgeExchange({ flow: flowJson, stateId, transcript, ownerId, chatId, signal? })` у handle из `createAgentFlow` использует его судью, настройки и подключённую службу учёта. `transcript` — реплики по порядку с `role: "agent" | "person"` и `text`. Человек, отвечающий за консультанта, имеет роль `agent`. Возвращаются `{ stateId, transitions, status }`: итоговое состояние, переходы движка (`from`, `to`, `exitId`, `reason`, `probability?`) и `checked | unchecked | aborted | chain_limit`.
 
-Отдельный публичный `judgeExchange(input, { judge, port, logError?, logJudge?, exitGuards?, fetch?, env? })` не требует `createAgentFlow`, хранилища или существующего чата. `judge` — тот же `JudgeSettings` (decision-модель, threshold, fallback, textModel); `port(scope)` возвращает публичный `JudgePort` с `askModel`, `assertWithinLimit`, `recordUsage`. `ownerId/chatId` — область лимита и расхода; право использовать её проверяет приложение. Для handle предварительно вызвать `attach`; отдельной функции достаточно собственного порта. Расходы и журнал судьи сохраняются обычным способом, но история, flow store, состояние чата и таймеры не читаются и не записываются. Ход агента не запускается.
+Отдельный публичный `judgeExchange(input, { judge, port, logError?, logInfo?, logJudge?, exitGuards?, fetch?, env? })` не требует `createAgentFlow`, хранилища или существующего чата. `judge` — тот же `JudgeSettings` (decision-модель, threshold, fallback, textModel); `port(scope)` возвращает публичный `JudgePort` с `askModel`, `assertWithinLimit`, `recordUsage`. `ownerId/chatId` — область лимита и расхода; право использовать её проверяет приложение. Для handle предварительно вызвать `attach`; отдельной функции достаточно собственного порта. Расходы и журнал судьи сохраняются обычным способом, но история, flow store, состояние чата и таймеры не читаются и не записываются. Ход агента не запускается.
 
 Условия словами проверяются в прежнем порядке: свои, затем `anyState` с учётом исключений и конечных состояний. По положительному ответу проверяется следующая нода тем же куском разговора, максимум `FLOW_CHAIN_LIMIT` переходов. Условия по данным, инструментам, событиям приложения и времени пропускаются; день/часовой пояс для них не используются. Если последняя реплика — `person`, событие «человек написал» применяется один раз перед проверками слов, как на входе обычного хода. После ошибки или лимита — `unchecked` без перехода в текущем состоянии; уже найденные переходы остаются в результате. Отмена — `aborted`, поздний ответ судьи не применяется. `checked` с пустой цепочкой означает, что перехода нет.
 

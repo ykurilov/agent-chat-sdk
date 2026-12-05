@@ -1,3 +1,4 @@
+import { providerFailover } from "@ykurilov/agent-chat-core";
 import type { AskModel, ChatService, RecordUsage } from "@ykurilov/agent-chat-core";
 import { requestDecision } from "./decisions-client";
 import type { FlowJudge, FlowJudgeEntry, JudgeMessage, JudgeSettings, JudgeVerdict } from "./flow-types";
@@ -11,11 +12,16 @@ const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 /** Длина текста в журнале судьи, знаков. */
 const JOURNAL_CHARS = 300;
 
+/** Адрес API без хвоста `/v1`: `https://openrouter.ai/api/v1` → `https://openrouter.ai/api`. */
+const apiRoot = (baseUrl: string) => baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+
 /** Что подменяют тесты. Окружение — откуда берутся ключ и адрес OpenRouter, если в настройках судьи их нет. */
 export interface JudgeDeps {
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
   logError?: (message: string) => void;
+  /** Сведения без сбоя: возврат судьи на основной прокси (`openrouter.fallback`). Нет — `console.info`. */
+  logInfo?: (message: string) => void;
   /** Журнал судьи (`settings.journal`). Нет — журнала нет. */
   logJudge?: (entry: FlowJudgeEntry) => void;
 }
@@ -55,6 +61,11 @@ const TEXT_JUDGE_SCHEMA = {
 /** Что судье нужно от службы чата. */
 export type JudgePort = Pick<ChatService, "assertWithinLimit"> & { askModel: AskModel; recordUsage: RecordUsage };
 
+/** Срок попытки судьи до заголовков: 80 % его срока ответа, не меньше 1 с; срока ответа нет — свой срок не нужен. */
+function judgeAttemptTimeoutMs(timeoutMs: number): number | undefined {
+  return Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.max(1_000, Math.floor(timeoutMs * 0.8)) : undefined;
+}
+
 /** Судья: decision-1, при сбое — запасная модель через `askModel`; расход — в журнал с `source: "judge"`. Служба — та, что ведёт чат вопроса. */
 export function createFlowJudge(settings: JudgeSettings, port: (chat: { ownerId: string; chatId: string }) => JudgePort | Promise<JudgePort>, deps: JudgeDeps = {}): FlowJudge {
   const threshold = settings.threshold ?? DEFAULT_JUDGE_THRESHOLD;
@@ -63,6 +74,27 @@ export function createFlowJudge(settings: JudgeSettings, port: (chat: { ownerId:
   const env = deps.env ?? process.env;
   const logError = deps.logError ?? (() => {});
   const journal = settings.journal;
+  const baseUrl = settings.openrouter?.baseUrl ?? env.OPENROUTER_BASE_URL ?? OPENROUTER_BASE_URL;
+  // Запасной прокси — один на судью: память о мёртвом основном общая для всех вопросов. Ошибка настройки — сразу.
+  // Судья ходит в `…/api/alpha/decisions`, рядом с `…/api/v1`: база перехода — адрес без `/v1`.
+  const fallback = settings.openrouter?.fallback;
+  const failover = providerFailover(
+    "Судья OpenRouter",
+    {
+      baseURL: apiRoot(baseUrl),
+      ...(settings.openrouter?.headers && { headers: settings.openrouter.headers }),
+      ...(fallback && {
+        fallback: {
+          ...fallback,
+          ...(typeof fallback.baseURL === "string" && { baseURL: apiRoot(fallback.baseURL) }),
+          // Свой срок попытки судьи короче его срока ответа: зависший основной — сбой пути, следующие вопросы — через запасной.
+          ...(fallback.attemptTimeoutMs === undefined && judgeAttemptTimeoutMs(timeoutMs) !== undefined && { attemptTimeoutMs: { other: judgeAttemptTimeoutMs(timeoutMs) } }),
+        },
+      }),
+    },
+    apiRoot(OPENROUTER_BASE_URL),
+  );
+  const failoverLog = { logError, ...(deps.logInfo && { logInfo: deps.logInfo }) };
 
   /** Вход и ответ — в журнал: всегда, в тестовом чате или когда условие подтверждено. Сбой журнала решение не трогает. */
   function writeJournal(question: Question, context: JudgeContext, verdicts: JudgeVerdict[] | null): void {
@@ -103,11 +135,11 @@ export function createFlowJudge(settings: JudgeSettings, port: (chat: { ownerId:
       return null;
     }
     // `deps.fetch` (подмена в тестах) главнее настройки приложения: тест не должен случайно уйти в сеть через боевой транспорт.
-    const judgeFetch = deps.fetch ?? settings.openrouter?.fetch;
+    const judgeFetch = failover.via(deps.fetch ?? settings.openrouter?.fetch, failoverLog);
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(question.signal ? [question.signal] : [])]);
     try {
       const response = await requestDecision(
-        { apiKey, baseUrl: settings.openrouter?.baseUrl ?? env.OPENROUTER_BASE_URL ?? OPENROUTER_BASE_URL, ...(settings.openrouter?.headers && { headers: settings.openrouter.headers }), ...(judgeFetch && { fetch: judgeFetch }) },
+        { apiKey, baseUrl, ...(settings.openrouter?.headers && { headers: settings.openrouter.headers }), ...(judgeFetch && { fetch: judgeFetch }) },
         { model, state, questions: conditions.map(({ exitId, text }) => ({ id: exitId, instructions: conditionQuestion(text) })), signal },
       );
       try {

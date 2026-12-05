@@ -89,6 +89,7 @@ export type {
   ProviderConnection,
   ProviderConnectionOptions,
   ProviderDescription,
+  ProviderFallbackConnection,
   ProviderOptionsByProvider,
   ProviderRequestOptions,
   ReasoningLevelId,
@@ -117,6 +118,8 @@ export { createDeepSeekProvider } from "./models/providers/deepseek";
 export { createFireworksProvider } from "./models/providers/fireworks";
 export { createTogetherProvider } from "./models/providers/together";
 export type { OpenRouterMaxPrice, OpenRouterProviderOptions } from "./models/providers/openrouter";
+export { providerFailover } from "./models/providers/proxy-failover";
+export type { ProviderFailover, ProxyFailoverLog } from "./models/providers/proxy-failover";
 
 export {
   aliveAtByLocalClock,

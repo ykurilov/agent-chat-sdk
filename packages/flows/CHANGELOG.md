@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-flows
 
+## 0.120.0
+
+### Minor Changes
+
+- 18333fe: Запасной прокси провайдера и судьи.
+
+### Patch Changes
+
+- Updated dependencies [18333fe]
+  - @ykurilov/agent-chat-core@0.120.0
+  - @ykurilov/agent-chat-react@0.120.0
+
 ## 0.119.1
 
 ### Patch Changes

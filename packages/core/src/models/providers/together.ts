@@ -1,5 +1,6 @@
 import { createTogetherAI } from "@ai-sdk/togetherai";
 import type { ProviderConnection, ProviderDescription, ProviderOptionsByProvider } from "../model-catalog";
+import { providerFailover } from "./proxy-failover";
 import { checkedConnection, connectable, connectionField, hiddenField, silenceField } from "./provider-connection";
 import { isDeepSeekFlash1017 } from "./deepseek-effort";
 import { sdkReasoningRequest } from "./sdk-reasoning";
@@ -20,19 +21,20 @@ import { withToolResultImages } from "./tool-result-images";
  */
 export function createTogetherProvider(connectionOptions: ProviderConnection = {}): ProviderDescription {
   const connection = checkedConnection("Together AI", connectionOptions);
+  const failover = providerFailover("Together AI", { ...connection, fallback: connectionOptions.fallback }, "https://api.together.xyz/v1");
   return connectable({
     id: "together",
     displayName: "Together AI",
     apiKeyEnv: "TOGETHER_API_KEY",
     createLanguageModel: (providerModelId, apiKey, options) =>
-      createTogetherAI({ apiKey, fetch: withToolResultImages(options?.fetch), ...connection })(providerModelId),
+      createTogetherAI({ apiKey, fetch: withToolResultImages(failover.via(options?.fetch, options)), ...connection })(providerModelId),
     reasoningRequest: (level, { providerModelId }) => level === "max" && isDeepSeekFlash1017(providerModelId)
       ? { providerOptions: { togetherai: { reasoningEffort: "max" } } }
       : sdkReasoningRequest(level),
     samplingRequest: ({ minP }): ProviderOptionsByProvider => (minP === undefined ? {} : { togetherai: { min_p: minP } }),
     requestOptions: () => ({}),
     toolResultImages: true,
-    ...connectionField(connection),
+    ...connectionField(connection, failover.fallback),
     ...silenceField("Together AI", connectionOptions),
     ...hiddenField("Together AI", connectionOptions),
   }, (next) => createTogetherProvider(next));

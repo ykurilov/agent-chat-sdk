@@ -47,6 +47,7 @@ import type { ToolTimeoutSetting } from "./agent-run/tool-timeout";
 import type { RepairToolInput } from "./agent-run/repair-tool-call";
 import { resolveTurnLimits } from "./agent-run/turn-limits";
 import type { MaxOutputTokensSetting, TurnTimeoutSetting } from "./agent-run/turn-limits";
+import { fallbackSilenceWarnings } from "./models/providers/proxy-failover";
 import { resolveModelSilence, resolveTimeoutMs } from "./provider-errors/model-silence";
 import type { ModelSilenceSetting } from "./provider-errors/model-silence";
 import { createTurnSlots, resolveMaxConcurrentTurns, TooManyTurnsError } from "./running-answers/turn-slots";
@@ -1493,6 +1494,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   const hiddenStateKey = hiddenStateKeyOf(options.privateStateKeys);
   const fallbackTimeZone = resolveFallbackTimeZone(timeZoneSetting, options.limits?.timeZone);
   const modelSilence = resolveModelSilence(modelSilenceTimeout);
+  for (const warning of fallbackSilenceWarnings(options.catalog.providers, modelSilence)) logError(`[запасной прокси] ${warning}`);
   const cacheMissWatch = cacheMissLog === false ? undefined : createCacheMissWatch({ logError });
   checkProviderFallback(providerFallback, options.catalog);
   // Отказы провайдеров по деньгам и ключу — общие на службу: пауза пустого провайдера для всех чатов и фона.

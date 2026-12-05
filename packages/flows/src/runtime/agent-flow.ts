@@ -236,7 +236,7 @@ export function buildAgentFlow(options: AgentFlowOptions, modules: FlowModules =
   }
 
   const logJudge = options.logJudge ?? ((entry: FlowJudgeEntry) => console.info(`[сценарий] судья: ${JSON.stringify(entry)}`));
-  const judge = lazy(() => modules.judge ?? createFlowJudge(options.judge, portOf, { logError, logJudge }));
+  const judge = lazy(() => modules.judge ?? createFlowJudge(options.judge, portOf, { logError, logJudge, ...(options.logInfo && { logInfo: options.logInfo }) }));
   const firstMessages = lazy(() => (modules.firstMessages !== undefined ? modules.firstMessages : createFirstMessageRules(options.firstMessages, store)));
   // Пояс приложения (`agent.timeZone`, пояс лимитов) свой у каждой службы: его называет `withChat`, а чат относит к
   // службе `portFor`. Пока служба не сделала ни одного хода, берётся пояс последнего `withChat` (как в 0.48).

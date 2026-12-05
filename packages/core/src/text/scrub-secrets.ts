@@ -1,4 +1,4 @@
-import type { ModelCatalog } from "../models/model-catalog";
+import type { ModelCatalog, ProviderFallbackConnection } from "../models/model-catalog";
 
 /** Короче этого известный секрет не вычищается: короткая строка совпала бы с обычными словами. */
 export const MIN_SECRET_LENGTH = 8;
@@ -82,16 +82,31 @@ function looksPlain(value: string): boolean {
 }
 
 /**
- * Секреты сервера: ключи всех провайдеров каталога, значения заголовков их подключения (токен прокси)
- * и переменные окружения с секретом в имени (кроме значений, не похожих на секрет).
+ * Секреты сервера: ключи всех провайдеров каталога, значения заголовков их подключения (токен прокси), заголовки,
+ * логин и пароль запасного пути и переменные окружения с секретом в имени (кроме значений, не похожих на секрет).
  */
 export function environmentSecrets(env: Record<string, string | undefined>, catalog: ModelCatalog): string[] {
   const providerKeyNames = new Set(catalog.providers.map((provider) => provider.apiKeyEnv));
-  const connectionSecrets = catalog.providers.flatMap((provider) => Object.values(provider.connection?.headers ?? {}));
+  const connectionSecrets = catalog.providers.flatMap((provider) => [
+    ...Object.values(provider.connection?.headers ?? {}),
+    ...fallbackSecrets(provider.connection?.fallback),
+  ]);
   const fromEnv = Object.entries(env).flatMap(([name, value]) => {
     if (!value) return [];
     if (providerKeyNames.has(name)) return [value];
     return SECRET_ENV_NAME.test(name) && !looksPlain(value) ? [value] : [];
   });
   return [...fromEnv, ...connectionSecrets];
+}
+
+/** Секреты запасного пути: значения заголовков, логин и пароль прокси (как есть и раскодированные), сам адрес прокси с ними. */
+function fallbackSecrets(fallback: ProviderFallbackConnection | undefined): string[] {
+  if (!fallback) return [];
+  const secrets = Object.values(fallback.headers ?? {});
+  if (fallback.proxy) {
+    const url = new URL(fallback.proxy);
+    for (const part of [url.username, url.password]) if (part) secrets.push(part, decodeURIComponent(part));
+    if (url.username || url.password) secrets.push(fallback.proxy);
+  }
+  return secrets;
 }

@@ -148,7 +148,7 @@ export async function buildModelRequest(input: {
   const found = findModel(input.catalog, input.modelId, input.providerId);
   const { profile, provider } = found;
   // Картинки в результатах инструментов — картинкой или текстом страницы; явный отказ провайдера — тот же запрос текстом.
-  const base = withToolResultImagePolicy(resolveLanguageModel(found, input.env, input.fetch), {
+  const base = withToolResultImagePolicy(resolveLanguageModel(found, input.env, input.fetch, { ...(input.logError && { logError: input.logError }), ...(input.logInfo && { logInfo: input.logInfo }) }), {
     catalog: input.catalog,
     profile,
     provider,

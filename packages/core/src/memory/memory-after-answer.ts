@@ -50,7 +50,7 @@ export function createMemoryAfterAnswer({ memory, storage, catalog, env, logErro
       const job = (async () => {
         const found = findModel(catalog, modelId, providerId);
         try {
-          const base = resolveLanguageModel(found, env);
+          const base = resolveLanguageModel(found, env, undefined, { logError });
           const observed = turnObserver
             ? observeModelCalls(base, {
                 observer: turnObserver,

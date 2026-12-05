@@ -1,6 +1,6 @@
 {
   "name": "@ykurilov/agent-chat-core",
-  "version": "0.119.1",
+  "version": "0.120.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -54,6 +54,7 @@
     "@ai-sdk/togetherai": "3.0.60",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "ai": "7.0.122",
+    "undici": "7.30.5",
     "zod": "^4.6.5"
   },
   "devDependencies": {

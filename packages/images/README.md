@@ -48,7 +48,7 @@ const catalog = extendImageCatalog(standardImageCatalog, {
 createImageGeneration({ attachments, env: process.env, catalog, model: "my-model" });
 ```
 
-Ключ и значения `headers` вычищаются из причин сбоя и журнала.
+Ключ и значения `headers` вычищаются из причин сбоя и журнала. Запасного прокси (`fallback`, как у провайдеров моделей) у картинок нет: при сбое прокси генерация падает обычной ошибкой.
 
 ### Ход не ждёт картинку
 

@@ -249,6 +249,7 @@ const catalog = extendImageCatalog(standardImageCatalog, {
 createImageGeneration({ attachments, env: process.env, catalog, model: "my-model" });
 ```
 
+Запасного прокси (`fallback`, как у провайдеров моделей) у картинок нет: при сбое прокси генерация падает обычной ошибкой.
 Ключ и значения `headers` вычищаются из причин сбоя и журнала. Остальные настройки `createImageGeneration`: `maxImageBytes` (по умолчанию 10 МБ),
 `requestTimeoutMs` (одна генерация, по умолчанию 150 с), `lateResultWindowMs`, `onLateImage`, `provider`, `fetch`, `logError`;
 `deliver`, `mode`, `jobStore`, `pollIntervalMs`, `attempts`, `maxImagesPerTurn`, `onQueued` — разделы выше.

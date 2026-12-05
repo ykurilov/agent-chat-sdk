@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-core
 
+## 0.120.0
+
+### Minor Changes
+
+- 18333fe: Запасной прокси провайдера и судьи.
+
 ## 0.119.1
 
 ### Patch Changes

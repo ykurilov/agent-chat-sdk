@@ -10,6 +10,7 @@ import type {
   ChatInstructions,
   ChatService,
   ModelChoice,
+  ProviderFallbackConnection,
   RecordUsage,
   ReplyChecksSetting,
   StateChangedHandler,
@@ -190,7 +191,18 @@ export interface JudgeSettings {
    * `fetch` — свой транспорт запросов судьи: приложение само видит сбой запроса и переключает прокси. Функция живёт
    * только в коде приложения: настройки судьи в хранилище и редактор не попадают.
    */
-  openrouter?: { apiKey?: string; baseUrl?: string; headers?: Record<string, string>; fetch?: typeof globalThis.fetch };
+  openrouter?: {
+    apiKey?: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+    fetch?: typeof globalThis.fetch;
+    /**
+     * Запасной путь судьи, когда основной прокси не отвечает: обратный прокси (`baseURL`, `headers`) или обычный
+     * (`proxy`: `http://логин:пароль@хост:порт` или `socks5://…`). Правила те же, что у `ProviderConnection.fallback`
+     * ядра: переход — в `logError`, возврат — в `logInfo`, оплаченный вопрос, который мог дойти, не повторяется.
+     */
+    fallback?: ProviderFallbackConnection;
+  };
   /** Срок основного судьи, мс. По умолчанию 5000. */
   timeoutMs?: number;
   /**
@@ -655,6 +667,8 @@ export interface AgentFlowOptions {
   pause?: FlowPauseSettings;
   timers?: FlowTimerSettings;
   logError?: (message: string) => void;
+  /** Служебные сведения: возврат судьи на основной прокси после запасного. По умолчанию — `console.info`. */
+  logInfo?: (message: string) => void;
   /** Журнал судьи (`judge.journal`), с 0.62. По умолчанию — строка `[сценарий] судья: {…}` в `console.info`. */
   logJudge?: (entry: FlowJudgeEntry) => void;
   /**

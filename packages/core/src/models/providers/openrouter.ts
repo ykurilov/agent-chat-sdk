@@ -8,6 +8,8 @@ import { fetchWithCacheMarkLimit, openrouterCacheMarkLimit } from "./openrouter-
 import { openrouterGeminiCacheMarkMiddleware } from "./openrouter-gemini-cache-mark";
 import { effortWithAnswerReserve, plainEffort, reasoningBudgetTokens } from "../reasoning-budget";
 import { openrouterReasoningDetailsMiddleware } from "./openrouter-reasoning-details";
+import { providerFailover } from "./proxy-failover";
+import type { ProviderFailover } from "./proxy-failover";
 import { checkedConnection, connectable, connectionField, hiddenField, silenceField } from "./provider-connection";
 import { sessionHeaderValue } from "./session-header";
 
@@ -98,6 +100,7 @@ export function createOpenRouterProvider(options: OpenRouterProviderOptions = {}
   const onlyAndIgnored = only?.filter((host) => ignore?.includes(host)) ?? [];
   if (onlyAndIgnored.length > 0) throw new Error(`OpenRouter: хозяева и в only, и в ignore — уберите из одного списка: ${onlyAndIgnored.join(", ")}`);
   const connection = checkedConnection("OpenRouter", options);
+  const failover = providerFailover("OpenRouter", { ...connection, fallback: options.fallback }, OPENROUTER_API);
   const routing = {
     ...(sort && { sort }),
     ...(dataCollection && { data_collection: dataCollection }),
@@ -138,7 +141,7 @@ export function createOpenRouterProvider(options: OpenRouterProviderOptions = {}
     displayName,
     ...(id !== OPENROUTER_ID && { servesModelsOf: OPENROUTER_ID }),
     toolResultImages: true,
-    ...connectionField(connection),
+    ...connectionField(connection, failover.fallback),
     ...silenceField("OpenRouter", options),
     ...hiddenField("OpenRouter", options),
     cacheTtlFor,
@@ -150,7 +153,8 @@ export function createOpenRouterProvider(options: OpenRouterProviderOptions = {}
     createLanguageModel: (providerModelId, apiKey, requestOptions) => {
       // Claude принимает не больше 4 меток кэша: лишние снимаются в самом теле запроса. У других моделей fetch прежний.
       const markLimit = openrouterCacheMarkLimit(providerModelId);
-      const fetch = markLimit === undefined ? requestOptions?.fetch : fetchWithCacheMarkLimit(requestOptions?.fetch, markLimit);
+      const transport = failover.via(requestOptions?.fetch, requestOptions);
+      const fetch = markLimit === undefined ? transport : fetchWithCacheMarkLimit(transport, markLimit);
       return wrapLanguageModel({
         model: createOpenRouter({ apiKey, fetch, ...connection }).chat(providerModelId, routingOptions),
         middleware: [
@@ -160,7 +164,7 @@ export function createOpenRouterProvider(options: OpenRouterProviderOptions = {}
         ],
       });
     },
-    generationUsage: connection.baseURL || connection.headers ? openrouterGenerationUsage(connection) : directGenerationUsage,
+    generationUsage: connection.baseURL || connection.headers || failover.fallback ? openrouterGenerationUsage(connection, failover.via) : directGenerationUsage,
   }, (next) => createOpenRouterProvider({ ...routingSettings, ...next }));
 }
 
@@ -260,12 +264,13 @@ interface GenerationStats {
  * Данные появляются через 10–20 с после конца генерации, до того — 404. Числа — родные токены модели
  * (`native_tokens_*`), как в usage потока; выход включает рассуждения (замер 2026-10-02). Через прокси — как и ход.
  */
-function openrouterGenerationUsage(connection: ProviderConnection): GenerationUsage {
+function openrouterGenerationUsage(connection: ProviderConnection, via: ProviderFailover["via"] = (base) => base): GenerationUsage {
   const api = connection.baseURL ?? OPENROUTER_API;
   return {
     generationId: (headers) => headers?.["x-generation-id"] || undefined,
-    async lookup({ generationId, apiKey, fetch = globalThis.fetch, signal }) {
-      const response = await fetch(`${api}/generation?id=${encodeURIComponent(generationId)}`, {
+    async lookup({ generationId, apiKey, fetch, signal }) {
+      const send = via(fetch) ?? globalThis.fetch;
+      const response = await send(`${api}/generation?id=${encodeURIComponent(generationId)}`, {
         headers: { ...connection.headers, authorization: `Bearer ${apiKey}` },
         ...(signal && { signal }),
       });
@@ -307,6 +312,6 @@ const directGenerationUsage = openrouterGenerationUsage({});
  *   на текст ответа и на сообщение запроса (см. `openrouter-reasoning-details`).
  * - Хранение запросов у хозяев модели — по настройкам OpenRouter; запретить его можно `createOpenRouterProvider`.
  * - Потолок цены, сортировка и липкость к хозяину — тоже `createOpenRouterProvider({ maxPrice, sort, stickyProvider })`.
- * - Через прокси — `createOpenRouterProvider({ baseURL, headers })` или правка каталога `connectProviders`.
+ * - Через прокси — `createOpenRouterProvider({ baseURL, headers, fallback })` или правка каталога `connectProviders`.
  */
 export const openrouterProvider: ProviderDescription = createOpenRouterProvider();
