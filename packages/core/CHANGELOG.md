@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-core
 
+## 0.119.1
+
+### Patch Changes
+
+- 6f410d9: logInfo для служебных сведений; свой fetch судьи сценария.
+
 ## 0.119.0
 
 ### Minor Changes

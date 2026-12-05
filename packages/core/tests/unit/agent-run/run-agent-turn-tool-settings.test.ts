@@ -35,10 +35,27 @@ describe("runAgentTurn: настройки инструментов хода", (
   it("починка аргументов — строка журнала с моделью и провайдером, без содержимого", async () => {
     const logged: string[] = [];
     const remember = tool({ description: "Запомнить.", inputSchema: z.object({ facts: z.array(z.string()) }), execute: async () => "ok" });
-    await runTurn(callingModel("remember", '{"facts": ["тайный факт"]}}'), { tools: { remember }, logError: (line) => logged.push(line) });
+    const failures: string[] = [];
+    await runTurn(callingModel("remember", '{"facts": ["тайный факт"]}}'), { tools: { remember }, logError: (line) => failures.push(line), logInfo: (line) => logged.push(line) });
     expect(logged).toEqual([
       "[аргументы починены] чат=chat-1 инструмент=remember модель=mock-model провайдер=mock правка=лишние скобки в конце ×1 длина=27",
     ]);
+    // Починка — не сбой: в logError её нет.
+    expect(failures).toEqual([]);
+  });
+
+  it("logInfo не задан — починка по умолчанию идёт в console.info, а не в console.error", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const remember = tool({ description: "Запомнить.", inputSchema: z.object({ facts: z.array(z.string()) }), execute: async () => "ok" });
+      await runTurn(callingModel("remember", '{"facts": ["тайный факт"]}}'), { tools: { remember } });
+      expect(info.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[аргументы починены]"))).toHaveLength(1);
+      expect(error.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[аргументы починены]"))).toEqual([]);
+    } finally {
+      info.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it("repairToolInput приложения доходит до хода: своя починка выполняет вызов, в журнале — правка приложения", async () => {
@@ -48,7 +65,7 @@ describe("runAgentTurn: настройки инструментов хода", (
     await runTurn(callingModel("remember", '{"facts": ["тайный факт"'), {
       tools: { remember },
       repairToolInput: ({ text }) => text + "]}",
-      logError: (line) => logged.push(line),
+      logInfo: (line) => logged.push(line),
     });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(logged).toHaveLength(1);
@@ -62,7 +79,7 @@ describe("runAgentTurn: настройки инструментов хода", (
     await runTurn(callingModel("remember", '{"facts": ["тайный факт'), {
       tools: { remember },
       repairToolInput: ({ text }) => text + '"]}',
-      logError: (line) => logged.push(line),
+      logInfo: (line) => logged.push(line),
     });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(logged[0]).toContain("правка приложения");

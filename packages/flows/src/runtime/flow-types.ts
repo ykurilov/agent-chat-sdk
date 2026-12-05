@@ -185,8 +185,12 @@ export interface JudgeSettings {
   model?: string;
   /** Запасная модель каталога приложения: когда основной судья не ответил. */
   fallback: ModelChoice;
-  /** Ключ и адрес OpenRouter; не заданы — из окружения сервера. `headers` — свои заголовки запроса (прокси). */
-  openrouter?: { apiKey?: string; baseUrl?: string; headers?: Record<string, string> };
+  /**
+   * Ключ и адрес OpenRouter; не заданы — из окружения сервера. `headers` — свои заголовки запроса (прокси).
+   * `fetch` — свой транспорт запросов судьи: приложение само видит сбой запроса и переключает прокси. Функция живёт
+   * только в коде приложения: настройки судьи в хранилище и редактор не попадают.
+   */
+  openrouter?: { apiKey?: string; baseUrl?: string; headers?: Record<string, string>; fetch?: typeof globalThis.fetch };
   /** Срок основного судьи, мс. По умолчанию 5000. */
   timeoutMs?: number;
   /**

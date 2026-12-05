@@ -65,6 +65,7 @@ describe("102 createChatServer передаёт службе все её опц�
       maxConcurrentTurnsPerUser: 3,
       env: base.env,
       logError: base.logError,
+      logInfo: () => {},
       now: () => new Date(0),
       replyChecks: sentinel("replyChecks"),
       thoughtTitles: sentinel("thoughtTitles"),

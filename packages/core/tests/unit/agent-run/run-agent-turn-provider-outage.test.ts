@@ -35,9 +35,10 @@ const answering = (text = "Ответ запасного") =>
 /** Ход с основным `mock` и запасными `mock-backup` (и `mock-third`, если задан); запасные включены. */
 async function turn(models: { primary: MockLanguageModelV4; backup: MockLanguageModelV4; third?: MockLanguageModelV4 }, extra: Parameters<typeof runTurn>[1] = {}) {
   const logged: string[] = [];
+  const info: string[] = [];
   const catalog = mockCatalog({ mock: models.primary, "mock-backup": models.backup, ...(models.third && { [thirdProviderId]: models.third }) });
-  const result = await runTurn(models.primary, { catalog, providerFallback: {}, ownerId: "anna", logError: (line) => logged.push(line), ...extra });
-  return { ...result, logged };
+  const result = await runTurn(models.primary, { catalog, providerFallback: {}, ownerId: "anna", logError: (line) => logged.push(line), logInfo: (line) => info.push(line), ...extra });
+  return { ...result, logged, info };
 }
 
 const lines = (logged: string[], prefix: string) => logged.filter((line) => line.startsWith(prefix));
@@ -195,7 +196,9 @@ describe("runAgentTurn: пауза основного после отказа (�
     expect(primary.doStreamCalls).toHaveLength(1);
     expect(second.answer.status).toBe("complete");
     expect(second.answer.providerId).toBe("mock-backup");
-    expect(second.logged).toContain(`[запасной провайдер] чат=chat-1 модель=${mockModelId} с=mock на=mock-backup причина=insufficient_funds основной на паузе`);
+    // Основной уже на паузе (об этом сказала громкая строка): переход — сведение, в logInfo, не в logError.
+    expect(second.info).toContain(`[запасной провайдер] чат=chat-1 модель=${mockModelId} с=mock на=mock-backup причина=insufficient_funds основной на паузе`);
+    expect(lines(second.logged, "[запасной провайдер]")).toEqual([]);
 
     advance(PROVIDER_OUTAGE_PAUSE_MS);
     const third = await turn({ primary, backup }, { providerOutages });

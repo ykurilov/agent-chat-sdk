@@ -42,7 +42,7 @@ flow.start();
 | `store` | `memoryFlowStore()`, `sqliteFlowStore(path)`, `postgresFlowStore(pool)` | обязательна |
 | `judge.fallback` | запасная модель судьи из каталога | обязательна |
 | `judge.model`, `judge.threshold`, `judge.timeoutMs` | основной судья, порог «выполнено», срок | decision-1, 0,7, 5000 мс |
-| `judge.openrouter` | `{ apiKey, baseUrl, headers }`: свой прокси и его заголовки | из окружения |
+| `judge.openrouter` | `{ apiKey, baseUrl, headers, fetch }`: свой прокси, его заголовки и свой `fetch` для запросов судьи (приложение само видит сбой и переключает прокси) | из окружения |
 | `firstMessages` | тихие часы, потолок в сутки, `canWriteNow`; `false` — без часов и потолка. `canWriteNow` → `false` — «не сейчас», касание через час, `{ retryAt }` — в свой момент; конец разговора от него не зависит. «Дни и время» сценария главнее | 21:00–09:00, 3 в сутки |
 | `transitionMode` | режим для новых запусков; `loadFlow` может переопределить, закрепляется в чате | `rails` |
 | `judge.textModel` | модель, которая возвращает вероятность и собственный текстовый довод; вместо Decision | выключено |

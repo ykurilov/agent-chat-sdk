@@ -152,6 +152,52 @@ describe("цикл помощника", () => {
     expect(helperPart((await lastAnswer(service, chat.id)).parts)!.output).toMatchObject({ status: "done", text: "Ответ резервного" });
   });
 
+  it("провайдер помощника на паузе — переход к резервному идёт в logInfo приложения; сбой, поставивший паузу, — в logError", async () => {
+    const refused = () => Promise.reject(new APICallError({ message: "402", url: "https://p.test", requestBodyValues: {}, statusCode: 402, responseBody: "no", responseHeaders: {} }));
+    // Основной агент на исправном mock; провайдер помощника — mock-backup, у него кончились деньги: помощник уходит на mock.
+    const main = helperChatModel({ stream: [callsHelper("h1", "research", "первый"), answersDone(), callsHelper("h2", "research", "второй")] });
+    const broken = helperChatModel({ generate: [refused] });
+    const info: string[] = [];
+    const errors: string[] = [];
+    const { service } = helperService({
+      model: main,
+      helpers: { research: researchHelper({ model: { modelId: mockModelId, providerId: "mock-backup" } }) },
+      extra: { catalog: mockCatalog({ mock: main, "mock-backup": broken }), logInfo: (line) => info.push(line), logError: (line) => errors.push(line) },
+    });
+    await askInNewChat(service);
+    // Первый запуск: сбой, который поставил провайдера на паузу, — в logError, сведений нет.
+    expect(errors.some((line) => line.startsWith("[ВНИМАНИЕ провайдер] mock-backup"))).toBe(true);
+    expect(errors.some((line) => line.startsWith("[запасной провайдер]") && line.includes("помощник=research") && !line.includes("на паузе"))).toBe(true);
+    expect(info).toEqual([]);
+    const second = await askInNewChat(service, "ещё раз", "u2");
+    // Второй: провайдер помощника на паузе, помощник сразу у резервного — сведение, в logInfo.
+    expect(info).toEqual([expect.stringContaining(`[запасной провайдер] чат=${second.chat.id} помощник=research`)]);
+    expect(info[0]).toContain("с=mock-backup на=mock причина=insufficient_funds основной на паузе");
+    expect(errors.some((line) => line.includes("основной на паузе"))).toBe(false);
+  });
+
+  it("починка аргументов помощника идёт в logInfo приложения, не в logError", async () => {
+    const brokenCall = {
+      ...helperCalls({ id: "s1", toolName: "search", input: {} }),
+      content: [{ type: "tool-call" as const, toolCallId: "s1", toolName: "search", input: '{"query":"тайный запрос"}}' }],
+    };
+    const model = helperChatModel({ stream: [callsHelper("h1", "research", "погода")], generate: [brokenCall] });
+    const info: string[] = [];
+    const errors: string[] = [];
+    const { service } = helperService({
+      model,
+      helpers: { research: researchHelper() },
+      extra: { logInfo: (line) => info.push(line), logError: (line) => errors.push(line) },
+    });
+    const { chat } = await askInNewChat(service);
+
+    expect(helperPart((await lastAnswer(service, chat.id)).parts)!.output).toMatchObject({ status: "done" });
+    expect(info).toHaveLength(1);
+    expect(info[0]).toMatch(/^\[аргументы починены\] чат=.* инструмент=search /);
+    expect(info[0]).not.toContain("тайный");
+    expect(errors).toEqual([]);
+  });
+
   it.each([
     [402, "no", "insufficient_funds", "кончились деньги"],
     [401, "no", "invalid_key", "ключ не принят"],

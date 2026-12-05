@@ -102,10 +102,12 @@ export function createFlowJudge(settings: JudgeSettings, port: (chat: { ownerId:
       logError("Судья: нет ключа OpenRouter, работает запасная модель");
       return null;
     }
+    // `deps.fetch` (подмена в тестах) главнее настройки приложения: тест не должен случайно уйти в сеть через боевой транспорт.
+    const judgeFetch = deps.fetch ?? settings.openrouter?.fetch;
     const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(question.signal ? [question.signal] : [])]);
     try {
       const response = await requestDecision(
-        { apiKey, baseUrl: settings.openrouter?.baseUrl ?? env.OPENROUTER_BASE_URL ?? OPENROUTER_BASE_URL, ...(settings.openrouter?.headers && { headers: settings.openrouter.headers }), ...(deps.fetch && { fetch: deps.fetch }) },
+        { apiKey, baseUrl: settings.openrouter?.baseUrl ?? env.OPENROUTER_BASE_URL ?? OPENROUTER_BASE_URL, ...(settings.openrouter?.headers && { headers: settings.openrouter.headers }), ...(judgeFetch && { fetch: judgeFetch }) },
         { model, state, questions: conditions.map(({ exitId, text }) => ({ id: exitId, instructions: conditionQuestion(text) })), signal },
       );
       try {

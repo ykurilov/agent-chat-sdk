@@ -13,6 +13,8 @@ export interface OneOffCallsContext {
   catalog: ModelCatalog;
   env: Record<string, string | undefined>;
   logError: (message: string, error?: unknown) => void;
+  /** Сведения без сбоя (размер запроса). Нет — молчат. */
+  logInfo?: (message: string) => void;
   /** Проверка лимита до вызова: бросает `SpendingLimitReachedError`. */
   assertWithinLimit: (ownerId: string, chatId: string) => Promise<void>;
   /** Расход записан: лимиты сверяют пороги. Не ждётся. */
@@ -34,6 +36,7 @@ export function createAskModel(context: OneOffCallsContext): AskModel {
       history: [{ id: "ask", role: "user", parts: [{ type: "text", text: input.prompt }] }],
       env: context.env,
       logError: context.logError,
+      ...(context.logInfo && { logInfo: context.logInfo }),
     });
     // Без `system` — без инструкции: пустую часть провайдеров не принимает.
     const { instructions, ...withoutInstructions } = request;

@@ -538,6 +538,12 @@ export interface ChatServiceOptions {
   /** Журнал сервера. Второй аргумент — исходная ошибка, если она есть; сообщения без ошибки остаются с одним аргументом. По умолчанию `console.error`. */
   logError?: (message: string, error?: unknown) => void;
   /**
+   * Журнал сервера для сведений, где ничего не сломалось и действий не нужно: `[размер запроса]`,
+   * `[запасной провайдер] … основной на паузе`, `[аргументы починены]`. По умолчанию `console.info`.
+   * Сбои, отказы и всё, что теряет данные, идут в `logError`.
+   */
+  logInfo?: (message: string) => void;
+  /**
    * Часы службы: дата в запросе к модели, `prepareTurn.now`, время сценариев. Один источник на службу — тесты и
    * песочница подменяют время целиком. По умолчанию — сейчас.
    */
@@ -1373,6 +1379,7 @@ function withBrowserDescriptions(tools: AgentToolsSource | undefined, descriptio
 
 export function createChatService(input: ChatServiceOptions): ChatService {
   const logError = input.logError ?? ((message: string) => console.error(message));
+  const logInfo = input.logInfo ?? ((message: string) => console.info(message));
   const now = input.now ?? (() => new Date());
   const replyChecks = checkedReplyChecks(input.replyChecks);
   const thoughtTitles = resolveThoughtTitles(input.thoughtTitles, input.catalog);
@@ -1608,6 +1615,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     serviceBlocks,
     settings: resolveCompactionSettings(options.compaction),
     logError,
+    logInfo,
     ...(options.turnObserver && { turnObserver: options.turnObserver }),
     ...(instructionsOfChat && { instructionsFor: instructionsOfChat }),
     ...(widgets.switchable.size > 0 && { switchableTools: widgets.switchable }),
@@ -1770,7 +1778,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     }
   }
 
-  const oneOffCalls = { storage, catalog: options.catalog, env, logError, assertWithinLimit: assertWithinSpendingLimit, afterSpending };
+  const oneOffCalls = { storage, catalog: options.catalog, env, logError, logInfo, assertWithinLimit: assertWithinSpendingLimit, afterSpending };
   // Без права reasoning заголовки раздумий всё равно видны: на месте раздумья — пустая часть, текста нет.
   /** Заголовки без права reasoning — если служба их делает для этого чата и приложение их не запретило. */
   const visibilityOptionsOf = (chat: Pick<Chat, "id" | "ownerId">) => ({
@@ -2740,6 +2748,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           },
           createdAt: launch.createdAt,
           logError,
+          logInfo,
           flushers,
           checkpointers,
         });
@@ -3438,6 +3447,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           messageId: request.messageId ?? null,
           abortSignal: request.abortSignal ?? new AbortController().signal,
           logError,
+          logInfo,
         }),
         logError,
       });

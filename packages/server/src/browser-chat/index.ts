@@ -108,7 +108,7 @@ export function createBrowserChatHandler(options: BrowserChatHandlerOptions): Br
         const catalog = { ...settings.catalog, providers: settings.catalog.providers.map(({ generationUsage: _later, ...provider }) => provider) };
         service = createChatService({ storage, catalog, agent: { ...settings.agent, tools: checkedTools(settings.agent.tools), cacheMissLog: false },
           ...(settings.defaultChoice && { defaultChoice: settings.defaultChoice }), ...(settings.env && { env: settings.env }),
-          ...(settings.compaction !== undefined && { compaction: settings.compaction }), logError: () => {},
+          ...(settings.compaction !== undefined && { compaction: settings.compaction }), logError: () => {}, logInfo: () => {},
           chatCapabilities: () => ({ ...settings.capabilities, attachments: false, voice: false, steer: false, chatList: false, compact: false, answerEditing: false, errorDetails: false, appNotices: false }),
         });
         const current = service;

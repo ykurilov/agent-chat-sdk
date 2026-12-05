@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-storage-sqlite
 
+## 0.119.1
+
+### Patch Changes
+
+- Updated dependencies [6f410d9]
+  - @ykurilov/agent-chat-core@0.119.1
+
 ## 0.119.0
 
 ### Patch Changes

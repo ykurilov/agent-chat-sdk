@@ -8,7 +8,7 @@ import { generateResult, mockCatalog, mockEnv, mockModelId } from "./support/moc
 
 const pricing = { inputPerMillion: 1_000_000, outputPerMillion: 2_000_000 };
 
-function build(answer = "Оценка: 7", limits?: Partial<SpendingLimits>) {
+function build(answer = "Оценка: 7", limits?: Partial<SpendingLimits>, extra: Partial<Parameters<typeof createChatService>[0]> = {}) {
   const model = new MockLanguageModelV4({ doGenerate: async () => generateResult(answer, { input: 100, output: 30 }) });
   const storage = createInMemoryChatStorage();
   const afterSpending = vi.fn(async () => {});
@@ -19,6 +19,7 @@ function build(answer = "Оценка: 7", limits?: Partial<SpendingLimits>) {
     agent: { instructions: "Ты помощник." },
     env: mockEnv,
     logError: () => {},
+    ...extra,
     limits: { assertWithinLimit: async () => {}, status: async () => ({}) as never, afterSpending, ...limits } as SpendingLimits,
   });
   return { service, storage, model, afterSpending };
@@ -64,6 +65,34 @@ describe("service.askModel", () => {
     });
     await expect(service.askModel({ ...ask, prompt: "Оцени" })).rejects.toBeInstanceOf(SpendingLimitReachedError);
     expect(model.doGenerateCalls).toHaveLength(0);
+  });
+});
+
+describe("service: сведения идут в logInfo, а не в logError", () => {
+  const heavyPrompt = "а".repeat(600_000);
+
+  it("[размер запроса] тяжёлого запроса — в logInfo; logError пуст", async () => {
+    const info: string[] = [];
+    const errors: string[] = [];
+    const { service } = build("ок", undefined, { logInfo: (line) => info.push(line), logError: (line) => errors.push(line) });
+    await service.askModel({ ...ask, prompt: heavyPrompt });
+    expect(info).toHaveLength(1);
+    expect(info[0]).toMatch(/^\[размер запроса\] чат=c1 /);
+    expect(errors).toEqual([]);
+  });
+
+  it("logInfo не задан — по умолчанию console.info; console.error строку не получает", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { service } = build("ок", undefined, { logError: undefined });
+      await service.askModel({ ...ask, prompt: heavyPrompt });
+      expect(info.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[размер запроса]"))).toHaveLength(1);
+      expect(error.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[размер запроса]"))).toEqual([]);
+    } finally {
+      info.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

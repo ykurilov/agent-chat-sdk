@@ -64,6 +64,8 @@ export interface CompactionRunInput {
   task?: string;
   abortSignal?: AbortSignal;
   logError: (message: string, error?: unknown) => void;
+  /** Сведения без сбоя (размер запроса). Нет — молчат. */
+  logInfo?: (message: string) => void;
   fetch?: typeof globalThis.fetch;
   /** Наблюдатель хода: обращения сжатия — событиями с назначением `compaction`. Нет — запрос как прежде. */
   observe?: Omit<ModelCallObservation, "purpose">;

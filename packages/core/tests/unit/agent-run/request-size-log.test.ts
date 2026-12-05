@@ -22,8 +22,9 @@ const withPhoto = (id: string, role: "user" | "assistant", text: string): AgentC
 });
 
 describe("buildModelRequest: размер запроса в журнале сервера", () => {
-  it("одна строка: байты запроса, число и вес картинок — без содержимого", async () => {
+  it("одна строка: байты запроса, число и вес картинок — без содержимого; в logInfo, не в logError", async () => {
     const lines: string[] = [];
+    const errors: string[] = [];
     await buildModelRequest({
       catalog: standardCatalog,
       modelId: "deepseek-4.1-flash",
@@ -33,8 +34,10 @@ describe("buildModelRequest: размер запроса в журнале се�
       history: [withPhoto("u1", "user", "секретный текст"), withPhoto("a1", "assistant", "Вижу."), withPhoto("u2", "user", "ещё")],
       attachments,
       env: { DEEPSEEK_API_KEY: "k" },
-      logError: (message) => lines.push(message),
+      logError: (message) => errors.push(message),
+      logInfo: (message) => lines.push(message),
     });
+    expect(errors.filter((line) => line.startsWith("[размер запроса]"))).toEqual([]);
     const sizeLines = lines.filter((line) => line.startsWith("[размер запроса]"));
     expect(sizeLines).toHaveLength(1);
     const line = sizeLines[0]!;
@@ -55,6 +58,7 @@ describe("buildModelRequest: размер запроса в журнале се�
       history: [{ id: "u1", role: "user", parts: [{ type: "text", text: "привет" }] }],
       env: { DEEPSEEK_API_KEY: "k" },
       logError: (message) => lines.push(message),
+      logInfo: (message) => lines.push(message),
     });
     expect(lines).toEqual([]);
   });

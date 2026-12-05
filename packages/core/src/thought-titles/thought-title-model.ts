@@ -100,6 +100,7 @@ export function createThoughtTitleModel(context: OneOffCallsContext, model: Mode
       maxOutputTokens: MAX_TITLE_TOKENS,
       env: context.env,
       logError: context.logError,
+      ...(context.logInfo && { logInfo: context.logInfo }),
     });
     const deadline = AbortSignal.timeout(timeoutMs);
     const result = await generateText({ ...request, maxRetries: 0, abortSignal: call.signal ? AbortSignal.any([deadline, call.signal]) : deadline });

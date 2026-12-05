@@ -198,8 +198,9 @@ export function createReplyRewrite(input: {
   messageId: string | null;
   abortSignal: AbortSignal;
   logError: (message: string, error?: unknown) => void;
+  logInfo?: (message: string) => void;
 }): (system: string, prompt: string) => Promise<string> {
-  const { catalog, modelId, providerId, chatId, logError } = input;
+  const { catalog, modelId, providerId, chatId, logError, logInfo } = input;
   return async (system, prompt) => {
     const { profile } = findModel(catalog, modelId, providerId);
     // Переписке рассуждения не нужны: самый малый уровень модели, как у сжатия.
@@ -214,6 +215,7 @@ export function createReplyRewrite(input: {
       history: [{ id: "reply-check", role: "user", parts: [{ type: "text", text: prompt }] }],
       env: input.env,
       logError,
+      ...(logInfo && { logInfo }),
       ...(lowestLevel && { reasoning: lowestLevel }),
     });
     const result = await generateText({ ...request, maxRetries: 0, abortSignal: input.abortSignal });

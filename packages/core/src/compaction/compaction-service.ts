@@ -126,6 +126,8 @@ export interface CompactionServiceOptions {
   /** `null` — автосжатие выключено; записи, уже сделанные, всё равно применяются к истории. */
   settings: ResolvedCompactionSettings | null;
   logError: (message: string, error?: unknown) => void;
+  /** Сведения без сбоя (размер запроса). Нет — молчат. */
+  logInfo?: (message: string) => void;
   fetch?: typeof globalThis.fetch;
   /** Часы для паузы после сбоя; в тестах подменяются. */
   now?: () => number;
@@ -154,7 +156,7 @@ const COMPACTION_LEASE_RENEW_MS = 20_000;
 const COMPACTION_LEASE_RETRY_MS = 2_000;
 
 export function createCompactionService(options: CompactionServiceOptions): CompactionService {
-  const { storage, catalog, settings, logError } = options;
+  const { storage, catalog, settings, logError, logInfo } = options;
   const now = options.now ?? Date.now;
   const leaseHolder = crypto.randomUUID();
   const running = new Map<string, { done: Promise<CompactionOutcome>; cancel: () => void }>();
@@ -240,6 +242,7 @@ export function createCompactionService(options: CompactionServiceOptions): Comp
         ...(options.serviceBlocks && { serviceBlocks: options.serviceBlocks }),
         settings: fitted,
         logError,
+        ...(logInfo && { logInfo }),
         abortSignal: signal,
         fetch: options.fetch,
       });
@@ -454,6 +457,7 @@ export function createCompactionService(options: CompactionServiceOptions): Comp
           settings: windowSettings(settings, choice),
           task: answerStepsTask(windowSettings(settings, choice).summaryCeilingTokens),
           logError,
+          ...(logInfo && { logInfo }),
           ...(abortSignal && { abortSignal }),
           fetch: options.fetch,
         });

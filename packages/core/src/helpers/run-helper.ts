@@ -67,6 +67,8 @@ export interface HelperRunContext {
   /** Проверка лимита расходов перед каждым шагом; бросает `SpendingLimitReachedError`. Нет — без лимита. */
   assertWithinLimit?: () => Promise<void>;
   logError: (message: string, error?: unknown) => void;
+  /** Сведения без сбоя (размер запроса, переход на запасной при паузе основного, починка аргументов). Нет — молчат. */
+  logInfo?: (message: string) => void;
 }
 
 const HELPER_RUN_CONTEXT = Symbol("agent-chat-sdk.helper-run-context");
@@ -131,7 +133,7 @@ export async function* helperSteps(input: {
   let firstOutage: ProviderOutageKind | undefined;
   const primaryPaused = outages.admit(providerId);
   if (primaryPaused !== undefined && fallbackProviderIds[0] !== undefined) {
-    context.logError(
+    context.logInfo?.(
       `[запасной провайдер] чат=${context.chatId} помощник=${input.name} модель=${modelId} с=${providerId} на=${fallbackProviderIds[0]} причина=${primaryPaused} основной на паузе`,
     );
     providerId = fallbackProviderIds[0];
@@ -248,6 +250,7 @@ async function helperStep(input: {
     ...(approval.tools && { tools: approval.tools }),
     env: context.env,
     logError: context.logError,
+    ...(context.logInfo && { logInfo: context.logInfo }),
     ...(context.modelSilence && { modelSilence: context.modelSilence }),
     ...(context.turnObserver && {
       observe: { observer: context.turnObserver, ownerId: context.ownerId, messageId: context.messageId ?? "", purpose: "helper" as const },
@@ -268,7 +271,7 @@ async function helperStep(input: {
     abortSignal: input.abortSignal,
     repairToolCall: createRepairToolCall({
       ...(context.repairToolInput && { repairToolInput: context.repairToolInput }),
-      onRepaired: (repair) => context.logError(describeToolInputRepair(repair, { chatId: context.chatId, modelId: helper.model.modelId, providerId })),
+      onRepaired: (repair) => context.logInfo?.(describeToolInputRepair(repair, { chatId: context.chatId, modelId: helper.model.modelId, providerId })),
     }),
   });
   const spent = emptyTokenUsage();

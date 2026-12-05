@@ -85,3 +85,56 @@ describe("судья: openrouter.headers из настроек", () => {
     expect(new Set(asked)).toEqual(new Set(["anna/chat-7"]));
   });
 });
+
+describe("судья: свой fetch в openrouter.fetch", () => {
+  const port = () => ({
+    askModel: async () => {
+      throw new Error("запасная модель не нужна");
+    },
+    recordUsage: async () => {},
+    assertWithinLimit: async () => {},
+  });
+  const claim = { ownerId: "o", chatId: "c", exitId: "x1", condition: "Понятна тема", messages: [{ role: "human" as const, text: "Курс по Excel" }] };
+  const base = { fallback: { providerId: "openrouter", modelId: "m" } };
+
+  it("запрос судьи идёт через переданный в настройках fetch", async () => {
+    const { fetch, sent } = fakeFetch();
+    const judge = createFlowJudge({ ...base, openrouter: { apiKey: "k", baseUrl: "https://proxy.example.com/v1", fetch } }, port, { env: {} });
+    const verdict = await judge.checkClaim(claim);
+    expect(verdict).toMatchObject({ confirmed: true, source: "decision" });
+    expect(sent.map((item) => item.url)).toEqual(["https://proxy.example.com/alpha/decisions"]);
+  });
+
+  it("сбой своего fetch виден приложению: судья уходит на запасную модель", async () => {
+    const failures: string[] = [];
+    const broken = (async () => {
+      failures.push("прокси недоступен");
+      throw new Error("прокси недоступен");
+    }) as unknown as typeof globalThis.fetch;
+    const judge = createFlowJudge({ ...base, openrouter: { apiKey: "k", fetch: broken } }, () => ({ ...port(), askModel: async () => ({ text: JSON.stringify({ met: [] }), usage: {} }) as never }), { env: {}, logError: () => {} });
+    await judge.checkClaim(claim);
+    expect(failures).toEqual(["прокси недоступен"]);
+  });
+
+  it("deps.fetch главнее настройки", async () => {
+    const fromDeps = fakeFetch();
+    const fromSettings = fakeFetch();
+    const judge = createFlowJudge({ ...base, openrouter: { apiKey: "k", fetch: fromSettings.fetch } }, port, { fetch: fromDeps.fetch, env: {} });
+    await judge.checkClaim(claim);
+    expect(fromDeps.sent).toHaveLength(1);
+    expect(fromSettings.sent).toHaveLength(0);
+  });
+
+  it("без fetch в настройках запрос идёт как раньше, через глобальный fetch", async () => {
+    const { fetch, sent } = fakeFetch();
+    const original = globalThis.fetch;
+    globalThis.fetch = fetch;
+    try {
+      const judge = createFlowJudge({ ...base, openrouter: { apiKey: "k" } }, port, { env: {} });
+      await judge.checkClaim(claim);
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(sent).toHaveLength(1);
+  });
+});

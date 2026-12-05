@@ -61,6 +61,7 @@ async function setup(input: { contexts: Array<number | null>; model?: MockLangua
   await storage.insertMessage(question);
   const model = input.model ?? summarizer();
   const logError = vi.fn();
+  const logInfo = vi.fn();
   const service = createCompactionService({
     storage,
     catalog: mockCatalog({ mock: model }),
@@ -68,16 +69,30 @@ async function setup(input: { contexts: Array<number | null>; model?: MockLangua
     agent: { instructions: "Ты помощник." },
     settings: resolveCompactionSettings(input.settings ?? settingsInput),
     logError,
+    logInfo,
     ...(input.now && { now: input.now }),
   });
   const branch: StoredMessage[] = [...stored, question];
-  return { storage, model, service, logError, branch };
+  return { storage, model, service, logError, logInfo, branch };
 }
 
 const overflowLines = (logError: ReturnType<typeof vi.fn>) =>
   logError.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[переполнение]"));
 
+const sizeLines = (log: ReturnType<typeof vi.fn>) => log.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("[размер запроса]"));
+const heavyText = "а".repeat(600_000);
+
 describe("compactForOverflow: сжатие, когда ход упёрся в окно модели (FR-012)", () => {
+  it("[размер запроса] тяжёлой истории идёт в logInfo приложения, не в logError", async () => {
+    const { service, logError, logInfo, branch } = await setup({ contexts: [100, 300, 600] });
+    const heavy = branch.map((message) => (message.id === "u1" ? { ...message, parts: [{ type: "text" as const, text: heavyText }] } : message));
+
+    await service.compactForOverflow({ chatId: "chat-1", branch: heavy, choice });
+
+    expect(sizeLines(logInfo)).toHaveLength(1);
+    expect(sizeLines(logError)).toEqual([]);
+  });
+
   it("сжимает без порога: граница по плану ветки до вопроса, возвращает историю для ответа, расход записан, строки журнала", async () => {
     const { storage, model, service, logError, branch } = await setup({ contexts: [100, 300, 600] });
 
@@ -223,6 +238,19 @@ describe("compactAnswerSteps: пересказ первых шагов теку�
     { type: "step-start" },
     { type: "dynamic-tool", toolName: "lookup", toolCallId: "c1", state: "output-available", input: { query: "все" }, output: "300 задач" },
   ];
+
+  it("[размер запроса] тяжёлых шагов идёт в logInfo приложения, не в logError", async () => {
+    const { service, logError, logInfo } = await setup({ contexts: [] });
+    const heavySteps: AgentChatMessage["parts"] = [
+      { type: "step-start" },
+      { type: "dynamic-tool", toolName: "lookup", toolCallId: "c1", state: "output-available", input: { query: "все" }, output: heavyText },
+    ];
+
+    await service.compactAnswerSteps({ chatId: "chat-1", history, steps: heavySteps, choice });
+
+    expect(sizeLines(logInfo)).toHaveLength(1);
+    expect(sizeLines(logError)).toEqual([]);
+  });
 
   it("пересказ — запросом сжатия: история, затем первые шаги ответа, затем задание; расход записан, строки журнала", async () => {
     const { storage, model, service, logError } = await setup({ contexts: [], model: summarizer(["сделан поиск: 300 задач"]) });

@@ -169,6 +169,13 @@ docs/getting-started.md, «Значки шагов и заголовки раз�
 
 Контракты интеграции приложения: [HTTP-приветствие, текущий вопрос, номера фото, метаданные и тесты](https://github.com/ykurilov/agent-chat-sdk/blob/main/docs/app-chat-contracts.md).
 
+## Журнал: `logError` и `logInfo`
+
+`createChatService` принимает два журнала. `logError(message, error?)` — сбои, отказы и всё, что теряет данные
+(по умолчанию `console.error`). `logInfo(message)` — сведения, где ничего не сломалось и действий не нужно
+(по умолчанию `console.info`): `[размер запроса]`, `[запасной провайдер] … основной на паузе`, `[аргументы починены]`.
+Приложение, где `logError` поднимает тревогу, подключает `logInfo` к уровню info.
+
 ## Уведомление о записанном сообщении с файлами
 
 С 0.96.0 необязательный `MessageAttachments.userMessageStored({ userId, chatId, messageId, parts })`

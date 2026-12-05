@@ -123,8 +123,10 @@ export async function buildModelRequest(input: {
   maxOutputTokens?: number;
   env: Record<string, string | undefined>;
   fetch?: typeof globalThis.fetch;
-  /** Журнал сервера: строки `[размер запроса]` (с картинками или от 512 КБ), `[повтор]` и `[молчание модели]`. Нет — повторы молчат. */
+  /** Журнал сервера: строки `[повтор]` и `[молчание модели]`. Нет — повторы молчат. */
   logError?: (message: string, error?: unknown) => void;
+  /** Сведения без сбоя: строка `[размер запроса]` (с картинками или от 512 КБ). Нет — молчит. */
+  logInfo?: (message: string) => void;
   /** Сроки молчания потока для обёртки повторов. Сам запрос они не меняют (кэш). Нет — по умолчанию. */
   modelSilence?: ModelSilenceLimits;
   /** Повторять ли молчание до первого куска у того же провайдера (`TransientRetryContext.repeatSilence`). Нет — да. */
@@ -208,10 +210,10 @@ export async function buildModelRequest(input: {
     providerRequest.lastMessageProviderOptions,
   );
   const messages = input.tailMessages ? [...historyMessages, ...input.tailMessages] : historyMessages;
-  if (input.logError) {
+  if (input.logInfo) {
     // Только запросы с картинками или тяжёлые: обычный текстовый ход журнал не засоряет.
     const size = modelRequestSize(input.instructions, messages);
-    if (size.images > 0 || size.bytes >= LOGGED_REQUEST_BYTES) input.logError(`[размер запроса] чат=${input.chatId} модель=${profile.id} провайдер=${provider.id} байт=${size.bytes} картинок=${size.images} вес_картинок=${size.imageBytes}`);
+    if (size.images > 0 || size.bytes >= LOGGED_REQUEST_BYTES) input.logInfo(`[размер запроса] чат=${input.chatId} модель=${profile.id} провайдер=${provider.id} байт=${size.bytes} картинок=${size.images} вес_картинок=${size.imageBytes}`);
   }
   const level = effectiveReasoningLevel(profile, input.reasoning);
   const maxOutputTokens = input.maxOutputTokens ?? profile.maxOutputTokens;

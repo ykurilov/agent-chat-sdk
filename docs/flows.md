@@ -62,7 +62,9 @@ flow.start(); // таймеры; при остановке сервера — aw
 - Хранилище: `memoryFlowStore()` (тесты), `sqliteFlowStore(path)`, `postgresFlowStore(pool)`. Таблицы создаются сами
   при первом обращении: `flow_chats`, `flow_versions`, `flow_client_cards`, `flow_first_messages`, `flow_first_message_holds`,
   `flow_people`, `flow_side_tasks`.
-- Ключ судьи — `OPENROUTER_API_KEY` в окружении сервера (или `judge.openrouter.apiKey`).
+- Ключ судьи — `OPENROUTER_API_KEY` в окружении сервера (или `judge.openrouter.apiKey`). `judge.openrouter.fetch` — свой
+  `fetch` для запросов судьи: так приложение само видит сбой запроса и переключает прокси. Функция задаётся только в коде
+  сервера и в сохранённые настройки не попадает.
 
 Что ещё есть у `flow`: `signal` (событие приложения), `admit` (как поступить с сообщением человека), `pause`, `resume` и
 `noteStaffReply` (отвечает сотрудник), `reportDelivery` (исход доставки), `readRun` (где чат и какой путь прошёл),

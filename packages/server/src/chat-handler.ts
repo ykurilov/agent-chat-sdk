@@ -240,7 +240,11 @@ export interface ChatHandlerOptions extends ServiceOptionsOfServer {
   allowedOrigins?: string[];
   /** Откуда брать ключи провайдеров. По умолчанию `process.env`. */
   env?: Record<string, string | undefined>;
-  /** Журнал сервера. Второй аргумент — исходная ошибка, если она есть; сообщения без ошибки сохраняют один аргумент. По умолчанию `console.error`. */
+  /**
+   * Журнал сервера для сбоев. Второй аргумент — исходная ошибка, если она есть; сообщения без ошибки сохраняют один аргумент.
+   * По умолчанию `console.error`. Сведения без сбоя (`[размер запроса]` и подобные) идут в отдельный `logInfo`
+   * (по умолчанию `console.info`), он приходит из опций службы.
+   */
   logError?: (message: string, error?: unknown) => void;
   /** Промежуток между признаками жизни в потоках ответа. По умолчанию 10 000 мс, не меньше 1000. */
   heartbeatIntervalMs?: number;

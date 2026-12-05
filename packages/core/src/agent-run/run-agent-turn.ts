@@ -345,6 +345,8 @@ export interface AgentTurnInput {
   createdAt?: string;
   /** Журнал сервера для сбоев, которые чинит администратор, а не собеседник. По умолчанию `console.error`. */
   logError?: (message: string, error?: unknown) => void;
+  /** Журнал сервера для сведений, где ничего не сломалось (размер запроса, переход на запасной провайдер при паузе основного, починка аргументов). По умолчанию `console.info`. */
+  logInfo?: (message: string) => void;
   /**
    * Вызывается сразу после записи итога хода, до последних кусков потока: клиент, узнавший о конце ответа, застаёт
    * уже сделанное хуком. Ход хук не ждёт, сбой уходит в журнал. Для дел «после ответа», например сжатия.
@@ -501,6 +503,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
   const input: AgentTurnInput = { ...turnInput, abortSignal: AbortSignal.any([turnInput.abortSignal, takeover.signal, noNewAttempts.signal, ...(turnInput.leaseSignal ? [turnInput.leaseSignal] : [])]) };
   const { storage, messageId, modelId, resume } = input;
   const logError = input.logError ?? ((message: string) => console.error(message));
+  const logInfo = input.logInfo ?? ((message: string) => console.info(message));
   const startedAt = new Date().toISOString();
   // Новый ответ и сосед-продолжение после «Повторить» (со скопированными шагами) записываются здесь, уже запущенным ходом.
   if (!resume || resume.replay) {
@@ -727,7 +730,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       const primaryPaused = outages.admit(input.providerId);
       if (primaryPaused !== undefined && fallbackProviderIds[0] !== undefined) {
         providerId = fallbackProviderIds[0];
-        logError(`[запасной провайдер] чат=${input.chatId} модель=${modelId} с=${input.providerId} на=${providerId} причина=${primaryPaused} основной на паузе`);
+        logInfo(`[запасной провайдер] чат=${input.chatId} модель=${modelId} с=${input.providerId} на=${providerId} причина=${primaryPaused} основной на паузе`);
       }
       // Ответ открывается сразу: пока идут тихие повторы и переход к запасному, человек видит обычное ожидание.
       // `start` попыток (они его придерживают) дальше не идёт.
@@ -758,7 +761,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       if (resume && !resume.replay) {
         const continued = helpersToContinue(resume.message.parts);
         if (continued.length > 0) {
-          await continueHelpers(input, continued, { ...(viewer && { viewer }), toolQueue, dataChanges, appEvents, chatClosure, appState, emit, logError });
+          await continueHelpers(input, continued, { ...(viewer && { viewer }), toolQueue, dataChanges, appEvents, chatClosure, appState, emit, logError, logInfo });
           const parts = await saver.snapshot();
           answer.update(parts, { modelId, providerId: answeredProviderId });
           mainLoopWaits = input.abortSignal.aborted || pendingHumanInput(parts, input.waitingWidgets).length > 0;
@@ -1161,7 +1164,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     // Законченный ответ — через проверки до записи: исправленный текст пишется, уходит в итог хода и на экран.
     if (replyChecks && status === "complete" && parts.some((part) => part.type === "text") && !takeover.signal.aborted) {
       const seen = [...(seenTexts?.list() ?? []), ...(await knownTextsOf(replyChecks.knownTexts, { ownerId: input.ownerId ?? "", chatId: input.chatId }, logError))];
-      const rewrite = createReplyRewrite({ ...input, providerId: answeredProviderId, messageId, logError });
+      const rewrite = createReplyRewrite({ ...input, providerId: answeredProviderId, messageId, logError, logInfo });
       let textIndex = 0;
       for (const [index, part] of parts.entries()) {
         if (part.type !== "text") continue;
@@ -1542,6 +1545,7 @@ async function openAttempt(
   attemptSignal: AbortSignal,
 ) {
   const logError = input.logError ?? ((message: string) => console.error(message));
+  const logInfo = input.logInfo ?? ((message: string) => console.info(message));
   const { found } = attempt;
   const providerId = found.provider.id;
   const limit = input.toolResultLimit ?? DEFAULT_TOOL_RESULT_LIMIT;
@@ -1559,7 +1563,7 @@ async function openAttempt(
   );
   // Помощники — без предела ожидания и очереди: их собственные инструменты получают их внутри цикла помощника.
   const helpers = input.helpers && helperTools(onlyAllowedHelpers(input.helpers, input.group), limit, ({ name, helper, task, abortSignal }) =>
-    helperPartOutputs(task, helperSteps({ name, helper, task, model: toolsModel, context: helperRunContext(input, attempt.toolQueue, logError), abortSignal })),
+    helperPartOutputs(task, helperSteps({ name, helper, task, model: toolsModel, context: helperRunContext(input, attempt.toolQueue, logError, logInfo), abortSignal })),
   );
   const ownTools = helpers ? withHelperTools(serverTools, helpers, input.chatId, logError) : serverTools;
   // Шаг без инструментов (последний шаг хода, итог по потолку): вызов вопреки запрету не выполняется.
@@ -1624,6 +1628,7 @@ async function openAttempt(
     frozenContext: { current: { answerId: input.messageId, data: attempt.frozenContext }, group: Boolean(input.group), latestKeys: input.contextBlocksHistory?.latest },
     ...(attempt.tailMessages && { tailMessages: attempt.tailMessages }),
     logError,
+    logInfo,
     repeatSilence: attempt.repeatSilence,
     onFirstChunkSilence: attempt.onFirstChunkSilence,
     onFirstChunk: attempt.onFirstChunk,
@@ -1747,7 +1752,7 @@ async function openAttempt(
     // Кривые аргументы чинятся по схеме без обращения к модели; каждая починка — строкой в журнал.
     repairToolCall: createRepairToolCall({
       ...(input.repairToolInput && { repairToolInput: input.repairToolInput }),
-      onRepaired: (repair) => logError(describeToolInputRepair(repair, { chatId: input.chatId, modelId: found.profile.id, providerId })),
+      onRepaired: (repair) => logInfo(describeToolInputRepair(repair, { chatId: input.chatId, modelId: found.profile.id, providerId })),
     }),
     // Размер контекста после ответа — по последнему шагу: у прежних шагов тот же префикс, сумма считала бы его много раз.
     onStepFinish: (step) => {
@@ -1898,6 +1903,7 @@ async function continueHelpers(
     viewer?: AgentViewer;
     emit: (chunk: UIMessageChunk) => void;
     logError: (message: string, error?: unknown) => void;
+    logInfo: (message: string) => void;
   },
 ): Promise<void> {
   const found = findModel(input.catalog, input.modelId, input.providerId);
@@ -1914,7 +1920,7 @@ async function continueHelpers(
       helper,
       task,
       model: toolsModel,
-      context: helperRunContext(input, turn.toolQueue, turn.logError),
+      context: helperRunContext(input, turn.toolQueue, turn.logError, turn.logInfo),
       priorMessages: messages,
       abortSignal: input.abortSignal,
     });
@@ -1940,7 +1946,7 @@ const helperAwaitsApproval: StopCondition<ToolSet> = ({ steps }) =>
   ) ?? false;
 
 /** Всё, что цикл помощника в ходе берёт у хода: расход — на ответ основного агента, очередь инструментов — общая. */
-function helperRunContext(input: AgentTurnInput, toolQueue: ToolQueue, logError: (message: string, error?: unknown) => void): HelperRunContext {
+function helperRunContext(input: AgentTurnInput, toolQueue: ToolQueue, logError: (message: string, error?: unknown) => void, logInfo: (message: string) => void): HelperRunContext {
   return {
     storage: input.storage,
     catalog: input.catalog,
@@ -1951,6 +1957,7 @@ function helperRunContext(input: AgentTurnInput, toolQueue: ToolQueue, logError:
     usageSource: "helper",
     toolQueue,
     logError,
+    logInfo,
     ...(input.toolResultLimit && { toolResultLimit: input.toolResultLimit }),
     ...(input.toolTimeout && { toolTimeout: input.toolTimeout }),
     ...(input.repairToolInput && { repairToolInput: input.repairToolInput }),
