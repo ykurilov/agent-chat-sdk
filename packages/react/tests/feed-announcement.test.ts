@@ -11,6 +11,11 @@ const question: AgentChatMessage = { id: "u1", role: "user", parts: [{ type: "te
 
 const voiceQuestion: AgentChatMessage = { ...question, parts: [...question.parts, { type: "data-voice-mode", data: true }] };
 
+/** Ответ, закрытый сроком хода: отметка ядра в частях. */
+function timedOut(message: AgentChatMessage): AgentChatMessage {
+  return { ...message, parts: [...message.parts, { type: "data-turn-timeout", data: true }] as AgentChatMessage["parts"] };
+}
+
 function answer(text: string, metadata: ChatMessageMetadata = { status: "complete" }): AgentChatMessage {
   return {
     id: "a1",
@@ -85,6 +90,8 @@ describe("текст для диктора", () => {
     ["пустой ответ", answer(""), russianLabels.answerEmpty],
     ["остановлен до первого слова", answer("", { status: "stopped" }), russianLabels.answerStoppedEmpty],
     ["оборвался до первого слова", answer("", { status: "interrupted" }), russianLabels.answerInterruptedEmpty],
+    ["срок хода вышел до первого слова", timedOut(answer("", { status: "stopped" })), russianLabels.answerTimedOutEmpty],
+    ["срок хода оборвал текст", timedOut(answer("Че", { status: "stopped" })), russianLabels.answerTimedOut],
   ])("ответ закончился: %s — надпись вместо текста", (_, final, label) => {
     expect(finishedAnswer(final)).toBe(label);
   });

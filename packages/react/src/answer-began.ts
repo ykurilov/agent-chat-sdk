@@ -17,3 +17,11 @@ export function answerBegan(message: AgentChatMessage, text: string): boolean {
     return isToolUIPart(part) && getToolName(part) !== SUGGEST_REPLIES;
   });
 }
+
+/**
+ * Ответ закрыл общий срок хода сервера, а не «Стоп» человека: ядро пишет в ответ отметку `data-turn-timeout`. Она
+ * приходит и в живом потоке, и из записи после перезагрузки. Смысл у неё есть только у остановленного ответа.
+ */
+export function closedByTurnTimeout(message: AgentChatMessage): boolean {
+  return message.parts.some((part) => part.type === "data-turn-timeout");
+}

@@ -25,6 +25,7 @@ export function OduvanchikAgentMessage({
   onRegenerate,
   voiceInterrupted,
   cutByLength,
+  timedOut,
   onEdit,
   edited,
   actions,
@@ -76,7 +77,7 @@ export function OduvanchikAgentMessage({
           {!streaming && (
             <>
               {branchSwitcher}
-              {statusBadge && status === "stopped" && <Badge variant="neutral">{labels.answerStopped}</Badge>}
+              {statusBadge && status === "stopped" && (timedOut ? <Badge variant="warm">{labels.answerTimedOut}</Badge> : <Badge variant="neutral">{labels.answerStopped}</Badge>)}
               {statusBadge && status === "interrupted" && <Badge variant="warm">{labels.answerInterrupted}</Badge>}
               {cutByLength && <Badge variant="warm">{labels.answerCutByLength}</Badge>}
               {edited && <Badge variant="cool">{labels.answerEdited}</Badge>}

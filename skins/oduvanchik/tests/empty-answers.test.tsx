@@ -32,3 +32,23 @@ it("ответ без текста: закрытый ради поправки �
   // Карточки две: ответ на поправку и остановленный; закрытого ради поправки нет.
   expect(container.querySelectorAll(".oduvanchik-agent")).toHaveLength(2);
 });
+
+it("срок хода: до первого слова — «Модель не ответила вовремя» и «Повторить»; посреди текста — отметка «Ответ оборван по времени», не «Остановлено»", async () => {
+  const timeout = { type: "data-turn-timeout", data: true };
+  const server = fakeChatServer({
+    history: [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Раз" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "Начало ответа" }, timeout], metadata: { status: "stopped" } },
+      { id: "u2", role: "user", parts: [{ type: "text", text: "Два" }] },
+      { id: "a2", role: "assistant", parts: [...hidden, timeout], metadata: { status: "stopped" } },
+    ] as never,
+  });
+  vi.stubGlobal("fetch", server.fetch);
+  render(<AgentChat api="/api/chat" chatId="c1" />);
+
+  expect(await screen.findByText("Модель не ответила вовремя")).toBeTruthy();
+  expect(screen.getByText("Ответ оборван по времени")).toBeTruthy();
+  expect(screen.queryByText("Ответ остановлен до начала")).toBeNull();
+  expect(screen.queryByText("Остановлено")).toBeNull();
+  expect(screen.getByRole("button", { name: "Повторить" })).toBeTruthy();
+});

@@ -3,7 +3,7 @@ import { HistoryDetailsContext } from "./history-view";
 import type { FeedChange } from "./history-view";
 import type { ComposerOptions } from "./composer-options";
 import { getToolName, isToolUIPart } from "ai";
-import { answerBegan } from "./answer-began";
+import { answerBegan, closedByTurnTimeout } from "./answer-began";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ElementType, ReactNode } from "react";
@@ -1357,7 +1357,8 @@ const AgentAnswer = memo(function AgentAnswer({
   const marked = Boolean(message.metadata?.undelivered || message.metadata?.voiceCut || answerEdited(editMark) || message.parts.some((part) => part.type === "data-length-cut"));
   // Показать нечего — не показывать совсем.
   if (closedForCorrection && !hasBody && !notice && !branchSwitcher && !marked) return null;
-  const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(message, text), status, labels });
+  const timedOut = status === "stopped" && closedByTurnTimeout(message);
+  const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(message, text), status, timedOut, labels });
   const answerProvider = extensions.modelNames?.find((provider) => provider.id === message.metadata?.providerId);
   const answerModel = answerProvider?.models.find((model) => model.id === message.metadata?.modelId);
   return (
@@ -1379,6 +1380,7 @@ const AgentAnswer = memo(function AgentAnswer({
         {...(message.metadata?.undelivered && { undelivered: true })}
         {...(message.metadata?.voiceCut && { voiceInterrupted: { spokenTail: message.metadata.voiceCut.spokenTail } })}
         {...(message.parts.some((part) => part.type === "data-length-cut") && { cutByLength: true })}
+        {...(timedOut && { timedOut: true })}
         {...(actionViews && { actions: actionViews })}
       >
         {parts}
@@ -1391,12 +1393,12 @@ const AgentAnswer = memo(function AgentAnswer({
 /**
  * Строка вместо текста ответа (договор скина 34); `""` — без строки, `undefined` — у ответа есть текст. Ошибку объясняет
  * свой блок. Остановленный и оборванный: начался (`answerBegan`) — без строки, работа и отметка объясняют; до начала — что
- * случилось. Закрытый ради поправки — без строки: продолжение ниже. Модель промолчала — «модель не дала ответа».
+ * случилось (закрыл срок хода — «модель не ответила вовремя», не «остановлен»). Закрытый ради поправки — без строки: продолжение ниже. Модель промолчала — «модель не дала ответа».
  */
-function emptyTextOf({ closedForCorrection, textless, began, status, labels }: { closedForCorrection: boolean; textless: boolean; began: boolean; status: AnswerStatus; labels: ResolvedChatLabels }): string | undefined {
+function emptyTextOf({ closedForCorrection, textless, began, status, timedOut, labels }: { closedForCorrection: boolean; textless: boolean; began: boolean; status: AnswerStatus; timedOut: boolean; labels: ResolvedChatLabels }): string | undefined {
   if (!textless) return undefined;
   if (status === "error") return "";
-  if (status === "stopped") return began ? "" : labels.answerStoppedEmpty;
+  if (status === "stopped") return began ? "" : timedOut ? labels.answerTimedOutEmpty : labels.answerStoppedEmpty;
   if (status === "interrupted") return began ? "" : labels.answerInterruptedEmpty;
   return closedForCorrection ? "" : labels.answerEmpty;
 }

@@ -10,7 +10,8 @@ import type { ImagesForBlindModels } from "./images-for-blind-models";
 import { attachmentsInstructions } from "./instructions";
 import { resolveAttachmentLimits } from "./limits";
 import type { AttachmentLimits } from "./limits";
-import { createImagePlans, prepareHistory } from "./prepare-history";
+import { createImagePlans, createImageWeights, lightenToolImage, prepareHistory } from "./prepare-history";
+import { createLimitedQueue } from "./limited-queue";
 import { createAttachmentRoutes } from "./attachment-routes";
 import type { AttachmentRoutes } from "./attachment-routes";
 
@@ -78,6 +79,10 @@ export function createAttachments(options: CreateAttachmentsOptions): Attachment
   const limits = resolveAttachmentLimits(options.limits);
   const now = options.now ?? (() => new Date());
   const imagePlans = createImagePlans(limits.imageCacheBytes);
+  const imageWeights = createImageWeights();
+  // Ужатие загружает процессор: загрузки и облегчение картинок истории делят одну очередь.
+  const imageFits = createLimitedQueue(Math.max(1, limits.maxParallelImageFits));
+  const imageLimits = { side: limits.pastImageSide, currentImagesBytes: limits.currentImagesBytes };
   const acceptedMediaTypes = options.acceptedMediaTypes && checkedMediaTypes(options.acceptedMediaTypes);
   const blindImages = options.imagesForBlindModels && resolveImagesForBlindModels(options.imagesForBlindModels);
   let lastCleanupAt = 0;
@@ -96,6 +101,7 @@ export function createAttachments(options: CreateAttachmentsOptions): Attachment
     limits,
     now,
     onUpload: cleanUpAbandoned,
+    imageFits,
     ...(acceptedMediaTypes && { acceptedMediaTypes }),
     ...(blindImages && { imagesForBlindModels: true }),
   });
@@ -163,7 +169,11 @@ export function createAttachments(options: CreateAttachmentsOptions): Attachment
       if (attachments.length !== ids.length) throw new Error("Stored message attachment is unavailable");
       if (attachments.length) await options.onFilesAttached!({ userId, chatId, messageId, attachments });
     } }),
-    prepareHistory: (input) => prepareHistory({ storage, imagePlans, ...input, ...(options.imageNumbers && { imageNumbers: true }), ...(blindImages && { imagesForBlindModels: blindImages }) }),
+    imageWeight: {
+      pastImagesBytes: limits.pastImagesBytes,
+      lighten: (image) => lightenToolImage(image, { imagePlans, queue: imageFits, side: limits.pastImageSide }),
+    },
+    prepareHistory: (input) => prepareHistory({ storage, imagePlans, imageWeights, imageFits, imageLimits, ...input, ...(options.imageNumbers && { imageNumbers: true }), ...(blindImages && { imagesForBlindModels: blindImages }) }),
     async readChatImage({ chatId, attachmentId }) {
       const record = isAttachmentId(attachmentId) ? await storage.get(attachmentId) : undefined;
       if (!record || record.chatId !== chatId || record.kind !== "image") return undefined;

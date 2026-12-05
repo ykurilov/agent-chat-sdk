@@ -9,7 +9,7 @@ import { stripVoiceTags } from "./voice-tags";
 /** `awaiting_approval` — агент ждёт, разрешит ли человек вызов инструмента. */
 export type AnswerStatus = "streaming" | "complete" | "stopped" | "error" | "interrupted" | "awaiting_approval";
 
-export type ChatErrorKind = "overloaded" | "rate_limited" | "insufficient_funds" | "invalid_key" | "context_overflow" | "other";
+export type ChatErrorKind = "overloaded" | "rate_limited" | "insufficient_funds" | "invalid_key" | "context_overflow" | "no_reply" | "other";
 
 /**
  * Подробности сбоя провайдера: приходят, только если сервер открыл их этому человеку (право `errorDetails` ядра, обычно

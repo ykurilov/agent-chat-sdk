@@ -298,6 +298,10 @@ export interface ChatLabels {
   answerStoppedEmpty?: string;
   /** Строка вместо ответа, оборвавшегося до первого слова (договор скина 34). Нет — по языку словаря. */
   answerInterruptedEmpty?: string;
+  /** Строка вместо ответа, который закрыл срок хода до первого слова: модель не ответила вовремя. Нет — по языку словаря. */
+  answerTimedOutEmpty?: string;
+  /** Отметка у ответа, оборванного сроком хода посреди текста (договор скина 40). Нет — по языку словаря. */
+  answerTimedOut?: string;
   /** Подпись ссылки вместо картинки с чужого адреса, если у картинки нет своей подписи. Нет — русская по умолчанию. */
   externalImageLink?: string;
   /** Отметка у ответа, который модель не дописала: упёрлась в предел длины ответа. Нет — русская по умолчанию. */
@@ -322,7 +326,8 @@ export interface ChatLabels {
   connectionLost: string;
   /** Чат чужой или его нет: сервер не различает эти случаи. */
   chatNotFound: string;
-  errors: Record<ErrorNoticeKind, string>;
+  /** Подписи сбоев. `no_reply` (модель так и не начала отвечать) необязательна: без неё — русская или английская по `locale`. */
+  errors: Record<Exclude<ErrorNoticeKind, "no_reply">, string> & { no_reply?: string };
   /**
    * Подпись сбоя ответа функцией от сбоя: вид и подробности `details`, если сервер их отдал (право `errorDetails`).
    * `plain` — `errors[kind]`; вернуть его — подпись как раньше. Нет функции — `errors[kind]`. Скину уходит текстом
@@ -527,13 +532,14 @@ const resetPhrase = (info: SpendingInfo) => (info.resetsAt ? `, обновитс
 const mergeDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Словарь, в котором есть и необязательные надписи: их подставляет `ChatLabelsProvider`. */
-export type ResolvedChatLabels = Omit<ChatLabels, "widgets" | "diagram" | "demo" | "images" | "videos" | "viewer" | "voice" | "helpers" | "tasks" | "notices" | "messengerStatus" | "workView" | "composerSettings" | "welcome" | "history"> &
+export type ResolvedChatLabels = Omit<ChatLabels, "errors" | "widgets" | "diagram" | "demo" | "images" | "videos" | "viewer" | "voice" | "helpers" | "tasks" | "notices" | "messengerStatus" | "workView" | "composerSettings" | "welcome" | "history"> &
   Required<
     Pick<
       ChatLabels,
-      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "uploadRetry" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
+      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "uploadRetry" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerTimedOutEmpty" | "answerTimedOut" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
     >
   > & {
+    errors: Record<ErrorNoticeKind, string>;
     history: NonNullable<ChatLabels["history"]>;
     welcome: { title: string; description: string };
     composerSettings: ComposerSettingsLabels;
@@ -784,6 +790,8 @@ export const russianLabels: ResolvedChatLabels = {
   answerEmpty: "Модель не дала ответа",
   answerStoppedEmpty: "Ответ остановлен до начала",
   answerInterruptedEmpty: "Ответ оборвался до начала",
+  answerTimedOutEmpty: "Модель не ответила вовремя",
+  answerTimedOut: "Ответ оборван по времени",
   externalImageLink: "картинка",
   answerCutByLength: "Ответ оборван по длине",
   answerEdited: "Изменено человеком",
@@ -804,6 +812,7 @@ export const russianLabels: ResolvedChatLabels = {
     insufficient_funds: "На счёте провайдера закончились деньги",
     invalid_key: "Ключ провайдера не подходит",
     context_overflow: "Переписка не помещается в модель. Начните новый чат или выберите модель с большим окном",
+    no_reply: "Модель не начала отвечать. Попробуйте ещё раз",
     other: "Что-то пошло не так, попробуйте ещё раз",
     signed_out: "Вход истёк. Войдите снова",
     too_many_turns: "Уже идут ответы в других чатах. Дождитесь, пока один закончится, и отправьте снова",
@@ -1119,6 +1128,8 @@ export const englishLabels: ResolvedChatLabels = {
   answerEmpty: "The model gave no reply",
   answerStoppedEmpty: "Stopped before the reply began",
   answerInterruptedEmpty: "The reply broke off before it began",
+  answerTimedOutEmpty: "The model didn’t reply in time",
+  answerTimedOut: "The reply was cut off for time",
   externalImageLink: "image",
   answerCutByLength: "The reply was cut off for length",
   answerEdited: "Edited by a person",
@@ -1138,6 +1149,7 @@ export const englishLabels: ResolvedChatLabels = {
     insufficient_funds: "The provider account is out of money",
     invalid_key: "The provider key doesn’t work",
     context_overflow: "The conversation doesn’t fit into the model. Start a new chat or pick a model with a bigger window",
+    no_reply: "The model didn’t start replying. Please try again",
     other: "Something went wrong, please try again",
     signed_out: "You’ve been signed out. Please sign in again",
     too_many_turns: "Replies are already running in other chats. Wait for one to finish and send again",
@@ -1380,6 +1392,7 @@ export function ChatLabelsProvider({ labels, children }: { labels: ChatLabels; c
   const resolved = useMemo(
     () => ({
       ...labels,
+      errors: { no_reply: (labels.locale?.startsWith("en") ? englishLabels : russianLabels).errors.no_reply, ...labels.errors },
       approvalWaitingForTurn: labels.approvalWaitingForTurn ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).approvalWaitingForTurn,
       history: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).history, ...labels.history },
       welcome: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).welcome, ...labels.welcome },
@@ -1391,6 +1404,8 @@ export function ChatLabelsProvider({ labels, children }: { labels: ChatLabels; c
       toolRepeatedSpoken: labels.toolRepeatedSpoken ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).toolRepeatedSpoken,
       answerStoppedEmpty: labels.answerStoppedEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerStoppedEmpty,
       answerInterruptedEmpty: labels.answerInterruptedEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerInterruptedEmpty,
+      answerTimedOutEmpty: labels.answerTimedOutEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerTimedOutEmpty,
+      answerTimedOut: labels.answerTimedOut ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerTimedOut,
       answerCutByLength: labels.answerCutByLength ?? russianLabels.answerCutByLength,
       answerEdited: labels.answerEdited ?? russianLabels.answerEdited,
       answerUndelivered: labels.answerUndelivered ?? russianLabels.answerUndelivered,

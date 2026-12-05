@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { answerBegan } from "./answer-began";
+import { answerBegan, closedByTurnTimeout } from "./answer-began";
 import { messageText } from "./chat-types";
 import { isCorrection } from "./steering/corrections";
 import { voiceAnswerIds } from "./voice-turn";
@@ -45,6 +45,8 @@ function announcementFor(messages: AgentChatMessage[], labels: ResolvedChatLabel
   const text = messageText(answer, { voiceAnswer: voiceAnswerIds(messages).has(answer.id) });
   // «До начала» — то же понимание, что у экрана (`answerBegan`).
   const began = answerBegan(answer, text);
+  // Закрыл срок хода, а не человек: «модель не ответила вовремя» / «оборван по времени», не «остановлено».
+  if (status === "stopped" && closedByTurnTimeout(answer)) return began ? labels.answerTimedOut : labels.answerTimedOutEmpty;
   if (status === "stopped") return began ? labels.answerStopped : labels.answerStoppedEmpty;
   if (status === "interrupted") return began ? labels.answerInterrupted : labels.answerInterruptedEmpty;
   if (status === "awaiting_approval") return widgetQuestionOf(answer, labels) ?? labels.approvalAnnouncement;

@@ -18,8 +18,8 @@ setupChatDom();
 /** Скин-заглушка, который показывает всё, что получает ответ: так видно, что решил слой поведения. */
 const skin: ChatSkin = {
   ...steeringStubSkin,
-  AgentMessage: ({ status, children, empty, emptyText, onRetry, onRegenerate, modelDetails }) => (
-    <article data-kind="agent" data-status={status} data-empty={String(empty)} {...(emptyText !== undefined && { "data-empty-text": emptyText })} {...(modelDetails && { "data-model": modelDetails.modelId })}>
+  AgentMessage: ({ status, children, empty, emptyText, onRetry, onRegenerate, modelDetails, timedOut }) => (
+    <article data-kind="agent" data-status={status} data-empty={String(empty)} {...(emptyText !== undefined && { "data-empty-text": emptyText })} {...(modelDetails && { "data-model": modelDetails.modelId })} {...(timedOut && { "data-timed-out": "" })}>
       <div data-parts>{children}</div>
       {onRetry && <button type="button">{russianLabels.retry}</button>}
       {onRegenerate && <button type="button">{russianLabels.regenerate}</button>}
@@ -82,6 +82,30 @@ describe("ответ без текста — не пустая карточка"
     // Пустой текст — не часть ответа: тела у такого ответа нет.
     expect(stopped.querySelectorAll('[data-parts] > *').length).toBe(0);
     expect(screen.getByRole("button", { name: russianLabels.retry })).toBeTruthy();
+  });
+
+  it("срок хода вышел до первого слова (в т.ч. из записи после перезагрузки): «модель не ответила вовремя», «Повторить» на месте", async () => {
+    const answers = await rendered([
+      question("u1", "последний вопрос"),
+      { id: "a1", role: "assistant", parts: [...hidden, { type: "data-turn-timeout", data: true }], metadata: meta("stopped") },
+    ]);
+    const timedOut = answers.at(-1)!;
+    expect(timedOut.getAttribute("data-empty-text")).toBe(russianLabels.answerTimedOutEmpty);
+    expect(timedOut.hasAttribute("data-timed-out")).toBe(true);
+    expect(timedOut.querySelectorAll("[data-parts] > *").length).toBe(0);
+    expect(screen.getByRole("button", { name: russianLabels.retry })).toBeTruthy();
+  });
+
+  it("срок хода оборвал ответ посреди текста: строки нет, скин получает timedOut; «Стоп» человека — без timedOut", async () => {
+    const answers = await rendered([
+      question("u1", "Раз"),
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "Начало" }], metadata: meta("stopped") },
+      question("u2", "последний вопрос"),
+      { id: "a2", role: "assistant", parts: [{ type: "text", text: "Нача" }, { type: "data-turn-timeout", data: true }], metadata: meta("stopped") },
+    ]);
+    expect(answers[0]!.hasAttribute("data-timed-out")).toBe(false);
+    expect(answers[1]!.hasAttribute("data-timed-out")).toBe(true);
+    expect(answers[1]!.hasAttribute("data-empty-text")).toBe(false);
   });
 
   it("обрыв до первого слова — своя строка; модель промолчала — прежняя «модель не дала ответа»", async () => {

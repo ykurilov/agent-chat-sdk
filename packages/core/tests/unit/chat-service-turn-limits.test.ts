@@ -92,6 +92,35 @@ describe("общий срок хода (agent.turnTimeoutMs)", () => {
     expect((await service.getHistory("anna", chat.id)).running).toBe(false);
   });
 
+  it("срок вышел: в ответе отметка data-turn-timeout — в записи и в потоке; модель её не видит", async () => {
+    vi.useFakeTimers();
+    const source = controlledModel();
+    const { service, storage } = setup({ model: source.model, agent: { instructions: "Ты помощник.", turnTimeoutMs: 90_000 } });
+    const chat = await service.createChat("anna");
+    // Модель молчит: ни одного куска до срока хода.
+    const reading = readAll(await service.sendMessage("anna", chat.id, userMessage("u1")));
+    await source.opened;
+    await vi.advanceTimersByTimeAsync(90_000);
+    const chunks = await reading;
+
+    expect(chunks).toContainEqual(expect.objectContaining({ type: "data-turn-timeout" }));
+    const answer = await lastAnswer(storage, chat.id);
+    expect(answer.status).toBe("stopped");
+    expect(answer.parts).toContainEqual(expect.objectContaining({ type: "data-turn-timeout" }));
+  });
+
+  it("«Стоп» человека — отметки срока в ответе нет", async () => {
+    vi.useFakeTimers();
+    const source = controlledModel();
+    const { service, storage } = setup({ model: source.model, agent: { instructions: "Ты помощник.", turnTimeoutMs: 90_000 } });
+    const chat = await service.createChat("anna");
+    const { reading } = await heldTurn(service, source, chat.id);
+    await service.stop("anna", chat.id);
+    const chunks = await reading;
+    expect(chunks).not.toContainEqual(expect.objectContaining({ type: "data-turn-timeout" }));
+    expect((await lastAnswer(storage, chat.id)).parts).not.toContainEqual(expect.objectContaining({ type: "data-turn-timeout" }));
+  });
+
   it("«Стоп» человека — stopReason: user; ход, уложившийся в срок, причины остановки не несёт", async () => {
     vi.useFakeTimers();
     const source = controlledModel();

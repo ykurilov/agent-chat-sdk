@@ -51,6 +51,8 @@ describe("вложения в запросе к модели", () => {
       url: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
       mediaType: "image/png",
       filename: "кот.png",
+      // Пометка веса для ядра: оно считает предел картинок и снимает пометку до отправки провайдеру.
+      providerMetadata: { agentChat: { image: { weight: Math.ceil(png.length / 3) * 4 } } },
     });
     expect(result!.parts[1]).toEqual({ type: "text", text: "Что тут?" });
   });

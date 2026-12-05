@@ -79,7 +79,7 @@ describe("срок молчания модели у поставщика", () =>
 
   it("свой срок перекрывает общий: быстрый поставщик сдаётся за 3 с, запасной ждёт 30 с (providerFallback)", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const fast = scriptedModel(["silent", "silent"]);
+    const fast = scriptedModel(["silent", "Ответил быстрый."]);
     const backup = scriptedModel(["silent", "Ответил запасной."]);
     const service = createChatService({
       storage: createInMemoryChatStorage(),
@@ -94,16 +94,98 @@ describe("срок молчания модели у поставщика", () =>
     const chat = await service.createChat("anna");
     const reading = readAll(await service.sendMessage("anna", chat.id, user("u1")));
 
-    // Две попытки быстрого по 3 с и пауза повтора (1 с, разброс до 25%) — ход ушёл к запасному.
-    await vi.advanceTimersByTimeAsync(2 * 3_000 + 1_250 + 500);
-    expect(fast.doStreamCalls).toHaveLength(2);
+    // Быстрый промолчал свои 3 с — ход сразу у запасного, без повтора у быстрого.
+    await vi.advanceTimersByTimeAsync(3_000 + 500);
+    expect(fast.doStreamCalls).toHaveLength(1);
     expect(backup.doStreamCalls).toHaveLength(1);
-    // Запасной молчит 25 с — это ещё в его сроке.
+    // Запасной молчит 25 с — это ещё в его сроке: ход идёт.
     await vi.advanceTimersByTimeAsync(25_000);
     expect(backup.doStreamCalls).toHaveLength(1);
-    // Его 30 с вышли: тихий повтор у него же отвечает.
+    // Его 30 с вышли — второе молчание за ход: ход закрыт без нового захода.
     await vi.advanceTimersByTimeAsync(5_000 + 1_250);
-    expect(backup.doStreamCalls).toHaveLength(2);
+    expect(backup.doStreamCalls).toHaveLength(1);
+    expect(finalStatus(await reading)).toBe("error");
+  });
+});
+
+/** Вид сбоя, с которым закончился ход: из метаданных ответа. */
+const finalErrorKind = (chunks: UIMessageChunk[]) =>
+  chunks.flatMap((chunk) => (chunk.type === "message-metadata" ? [(chunk.messageMetadata as { error?: { kind?: string } }).error?.kind] : [])).filter(Boolean).at(-1);
+
+describe("молчание до первого куска: повтор только разовый, второе молчание закрывает ход", () => {
+  function setup(primary: MockLanguageModelV4, backup: MockLanguageModelV4, agent: Record<string, unknown> = {}) {
+    const storage = createInMemoryChatStorage();
+    const service = createChatService({
+      storage,
+      catalog: mockCatalog({ mock: primary, "mock-backup": backup }),
+      defaultChoice: { modelId: mockModelId, providerId: "mock" },
+      agent: { instructions: "Ты помощник.", modelSilenceTimeout: { firstChunkMs: 90_000 }, ...agent },
+      compaction: false,
+      env: mockEnv,
+      logError: () => {},
+    });
+    return { service, storage };
+  }
+
+  it("основной промолчал раз, запасной есть — сразу к запасному, без второго ожидания у основного", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const primary = scriptedModel(["silent", "Ответил основной."]);
+    const backup = scriptedModel(["Ответил запасной."]);
+    const { service } = setup(primary, backup);
+    const chat = await service.createChat("anna");
+    const reading = readAll(await service.sendMessage("anna", chat.id, user("u1")));
+
+    await vi.advanceTimersByTimeAsync(90_000 + 1_000);
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(1);
     expect(finalStatus(await reading)).toBe("complete");
+  });
+
+  it("молчат основной и запасной — ход кончается после второго молчания (~3 мин, не 6): «модель не ответила»", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const primary = scriptedModel([]);
+    const backup = scriptedModel([]);
+    const { service, storage } = setup(primary, backup);
+    const chat = await service.createChat("anna");
+    const reading = readAll(await service.sendMessage("anna", chat.id, user("u1")));
+
+    await vi.advanceTimersByTimeAsync(2 * 90_000 + 2_000);
+    const chunks = await reading;
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(1);
+    expect(finalStatus(chunks)).toBe("error");
+    expect(finalErrorKind(chunks)).toBe("no_reply");
+    const saved = (await storage.listMessages(chat.id)).filter((message) => message.role === "assistant").at(-1)!;
+    expect(saved).toMatchObject({ status: "error", error: { kind: "no_reply" } });
+  });
+
+  it("запасного нет — один тихий повтор у того же провайдера; второе молчание закрывает ход «модель не ответила»", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const primary = scriptedModel([]);
+    const backup = scriptedModel([]);
+    const { service } = setup(primary, backup, { providerFallback: false });
+    const chat = await service.createChat("anna");
+    const reading = readAll(await service.sendMessage("anna", chat.id, user("u1")));
+
+    await vi.advanceTimersByTimeAsync(2 * 90_000 + 2_000);
+    const chunks = await reading;
+    expect(primary.doStreamCalls).toHaveLength(2);
+    expect(backup.doStreamCalls).toHaveLength(0);
+    expect(finalErrorKind(chunks)).toBe("no_reply");
+  });
+
+  it("переход при молчании (restart-step-on-next): запасной промолчал — без тихого повтора у него, ход кончается", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const primary = scriptedModel([]);
+    const backup = scriptedModel([]);
+    const { service } = setup(primary, backup, { providerFallback: { onSilence: "restart-step-on-next" } });
+    const chat = await service.createChat("anna");
+    const reading = readAll(await service.sendMessage("anna", chat.id, user("u1")));
+
+    await vi.advanceTimersByTimeAsync(2 * 90_000 + 2_000);
+    const chunks = await reading;
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(1);
+    expect(finalErrorKind(chunks)).toBe("no_reply");
   });
 });

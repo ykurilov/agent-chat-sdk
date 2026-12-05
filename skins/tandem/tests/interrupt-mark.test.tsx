@@ -79,3 +79,25 @@ describe("ответ агента: оборван по длине (FR-054)", () 
     expect(screen.queryByText(russianLabels.answerCutByLength)).toBeNull();
   });
 });
+
+describe("ответ агента: закрыт сроком хода (договор 40)", () => {
+  const message = (extra: Partial<ComponentProps<typeof TandemAgentMessage>> = {}) => (
+    <TooltipProvider>
+      <TandemAgentMessage status="stopped" onCopy={vi.fn()} empty={false} notice={null} {...extra}>
+        <p>Текст ответа</p>
+      </TandemAgentMessage>
+    </TooltipProvider>
+  );
+
+  it("timedOut — отметка «Ответ оборван по времени» вместо «Остановлено»", () => {
+    render(message({ timedOut: true }));
+    expect(screen.getByText(russianLabels.answerTimedOut)).toBeTruthy();
+    expect(screen.queryByText(russianLabels.answerStopped)).toBeNull();
+  });
+
+  it("без timedOut — «Остановлено», как прежде", () => {
+    render(message());
+    expect(screen.getByText(russianLabels.answerStopped)).toBeTruthy();
+    expect(screen.queryByText(russianLabels.answerTimedOut)).toBeNull();
+  });
+});

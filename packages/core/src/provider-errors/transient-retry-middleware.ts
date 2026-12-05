@@ -17,8 +17,8 @@ const RETRY_DELAYS_MS = [1_000, 3_000, 6_000];
 /** Случайная добавка к паузе — до 25%: много чатов после общего сбоя не повторяют разом (FR-019). */
 const RETRY_JITTER = 0.25;
 /**
- * Молчание до первого куска повторяется у того же провайдера один раз (FR-046): лёгший провайдер держит ход ~3 мин
- * (два срока по 90 с), дальше — запасной провайдер или ошибка. Прочие временные сбои — по общим паузам.
+ * Молчание до первого куска повторяется у того же провайдера не больше одного раза (FR-046); повторять ли, решает ход
+ * (`repeatSilence`): есть запасной или это второе молчание подряд — без повтора. Прочие временные сбои — по общим паузам.
  */
 const MAX_SILENCE_ATTEMPTS = 2;
 
@@ -89,6 +89,10 @@ export interface TransientRetryContext {
    * каждом молчании: переходить ли есть куда, ход знает только в этот момент.
    */
   repeatSilence?: boolean | (() => boolean);
+  /** Молчание до первого куска случилось: ход считает их подряд, чтобы второе подряд закрыло его, а не ждало дальше. */
+  onFirstChunkSilence?: () => void;
+  /** Модель начала отвечать: счёт молчаний подряд у хода сбрасывается. */
+  onFirstChunk?: () => void;
   /** Паузы повторов, пока есть запасной; undefined — прежние 1/3/6 с. Молчание сохраняет свою политику. */
   retryDelaysMs?: () => readonly number[] | undefined;
 }
@@ -123,7 +127,10 @@ export function createTransientRetryMiddleware(context: TransientRetryContext = 
       } catch (error) {
         const delays = !answerStarted && !isTimeoutError(error) ? context.retryDelaysMs?.() ?? RETRY_DELAYS_MS : RETRY_DELAYS_MS;
         const delay = delays[attempt];
-        if (isTimeoutError(error)) silences++;
+        if (isTimeoutError(error)) {
+          silences++;
+          if (error instanceof FirstChunkTimeoutError) context.onFirstChunkSilence?.();
+        }
         if (abortSignal?.aborted || delay === undefined || !isTransient(error) || silences >= silenceAttempts()) throw error;
         const remainingMs = Math.max(0, delays.reduce((sum, value) => sum + value, 0) - waitedMs);
         const pauseMs = requestedPauseMs(error, remainingMs, now()) ?? Math.round(Math.min(delay * (1 + random() * RETRY_JITTER), remainingMs));
@@ -139,6 +146,7 @@ export function createTransientRetryMiddleware(context: TransientRetryContext = 
     wrapStream: async ({ model, params }) => {
       const result = await withRetries(() => streamUntilFirstChunk(model, params, silence, onSilence), params.abortSignal);
       answerStarted = true;
+      context.onFirstChunk?.();
       return result;
     },
     wrapGenerate: ({ doGenerate, params }) => withRetries(doGenerate, params.abortSignal),

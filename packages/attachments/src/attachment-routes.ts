@@ -1,4 +1,6 @@
 import { isAttachmentId } from "./attachment-storage";
+import { createLimitedQueue } from "./limited-queue";
+import type { LimitedQueue } from "./limited-queue";
 import type { AttachmentStorage, StoredAttachment } from "./attachment-storage";
 import { acceptedFileTypes, acceptFieldFor, detectFileKind } from "./detect-file-kind";
 import { charactersForTokens, estimateTokens, extractText, truncateToTokens } from "./extract-text";
@@ -104,24 +106,6 @@ function createKeyedQueue() {
   };
 }
 
-/** Очередь с ограничением: одновременно идут не больше `maxRunning` действий, остальные ждут по порядку. */
-function createLimitedQueue(maxRunning: number) {
-  let running = 0;
-  const waiting: Array<() => void> = [];
-  return async function limited<T>(action: () => Promise<T>): Promise<T> {
-    // Место либо свободно, либо его передаёт закончившее действие: счётчик тогда не меняется.
-    if (running < maxRunning) running++;
-    else await new Promise<void>((resolve) => waiting.push(resolve));
-    try {
-      return await action();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
-    }
-  };
-}
-
 export function createAttachmentRoutes(options: {
   storage: AttachmentStorage;
   limits: AttachmentLimits;
@@ -135,11 +119,13 @@ export function createAttachmentRoutes(options: {
   allowGenericFiles?: boolean;
   /** Model-independent external executors receive raw files; text extraction is unnecessary. */
   extractFileText?: boolean;
+  /** Общая очередь ужатий картинок (загрузки и облегчение истории); нет — своя по `limits.maxParallelImageFits`. */
+  imageFits?: LimitedQueue;
 }): { routes: AttachmentRoutes; internals: AttachmentRoutesInternals } {
   const { storage, limits, acceptedMediaTypes } = options;
   const inTurn = createKeyedQueue();
   // Ужатие картинки загружает процессор целиком: разом идут не больше `maxParallelImageFits`, сервер отвечает остальным.
-  const fitting = createLimitedQueue(Math.max(1, limits.maxParallelImageFits));
+  const fitting = options.imageFits ?? createLimitedQueue(Math.max(1, limits.maxParallelImageFits));
   let uploading = 0;
   const uploadingByUser = new Map<string, number>();
 

@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.119.0
+
+### Minor Changes
+
+- 77bd361: Картинки прошлых ходов облегчены, пределы веса картинок в запросе (pastImageSide, pastImagesBytes, currentImagesBytes), размер запроса в журнале. Ход по сроку помечен и показан отдельно от «Стопа» (договор скина 40); повторное молчание модели — ошибка no_reply без траты всего срока хода.
+
 ## 0.118.1
 
 No changes in this release.

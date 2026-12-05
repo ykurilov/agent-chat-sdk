@@ -197,15 +197,15 @@ describe("runAgentTurn: модель молчит — шаг заново у с�
     expect(textOf(saved.parts)).toBe("Начало запасного, конец.");
   });
 
-  it("onSilence не задан — прежнее поведение: повтор молчания у того же, без стирания", async () => {
+  it("onSilence не задан — молчание до первого куска: сразу к запасному, без повтора у того же и без стирания", async () => {
     const primary = scripted(["silent", answer("Со второй попытки")]);
     const backup = scripted([answer("Запасной")]);
 
     const { chunks, answer: saved } = await turnWithClock(primary, backup, 1_000 + 1_250, { providerFallback: {} });
 
-    expect(primary.doStreamCalls).toHaveLength(2);
-    expect(backup.doStreamCalls).toHaveLength(0);
-    expect(textOf(saved.parts)).toBe("Со второй попытки");
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(1);
+    expect(textOf(saved.parts)).toBe("Запасной");
     expect(resets(chunks)).toHaveLength(0);
   });
 
@@ -439,5 +439,59 @@ describe("runAgentTurn: модель молчит — шаг заново у с�
 
     expect(primary.doStreamCalls[0]?.maxOutputTokens).toBe(321);
     expect(backup.doStreamCalls[0]?.maxOutputTokens).toBe(321);
+  });
+});
+
+describe("runAgentTurn: счёт молчаний до первого куска — только подряд", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("многошаговый ход: шаг 1 промолчал и вылечен повтором, шаг 3 промолчал раз — тоже повтор, ответ доходит", async () => {
+    const { tools } = lookupTool();
+    const primary = scripted(["silent", toolStep("c1"), toolStep("c2"), "silent", answer("Итог")]);
+    const { answer: saved } = await turnWithClock(primary, scripted([answer("Запасной")]), 60_000, { tools, providerFallback: false });
+
+    expect(primary.doStreamCalls).toHaveLength(5);
+    expect(saved.status).toBe("complete");
+    expect(textOf(saved.parts)).toBe("Итог");
+  });
+
+  it("автопродолжение: молчание вылечено, ответ оборвался посреди текста, продолжение промолчало раз — повтор, ответ дописан", async () => {
+    const primary = scripted(["silent", textThenSilent("Начало, "), "silent", answer("конец.")]);
+    const { answer: saved, logged } = await turnWithClock(primary, scripted([answer("Запасной")]), 120_000, { providerFallback: false });
+
+    expect(logged.some((line) => line.startsWith("[автопродолжение]"))).toBe(true);
+    expect(primary.doStreamCalls).toHaveLength(4);
+    expect(saved.status).toBe("complete");
+    expect(textOf(saved.parts)).toBe("Начало, конец.");
+  });
+
+  it("явная настройка переходов при молчании главнее: maxSwitches 2 — после двух молчаний ход у третьего, он отвечает", async () => {
+    const primary = scripted(["silent"]);
+    const backup = scripted(["silent"]);
+    const third = scripted([answer("Ответ третьего")]);
+    const storage = await storageWithQuestion();
+    const reading = readAll(
+      startTurn(storage, primary, {
+        catalog: mockCatalog({ mock: primary, "mock-backup": backup, "mock-third": third }),
+        modelSilence: silence,
+        providerFallback: { onSilence: "restart-step-on-next", maxSwitches: 2 },
+        logError: () => {},
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await reading;
+    const saved = await savedAnswer(storage);
+
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(1);
+    expect(third.doStreamCalls).toHaveLength(1);
+    expect(saved?.status).toBe("complete");
+    expect(saved?.providerId).toBe("mock-third");
+    expect(textOf(saved!.parts)).toBe("Ответ третьего");
   });
 });

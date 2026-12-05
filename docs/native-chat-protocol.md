@@ -80,7 +80,8 @@
 Части сообщения ассистента: `text`, `reasoning`, `step-start`, `tool-<имя>` (`toolCallId`, `state`, `input`,
 `output`), `data-…` (события приложения, состояние). Статус ответа — `metadata.status`: `streaming`, `complete`,
 `stopped`, `error`, `interrupted`, `awaiting_approval`. У `error` есть `metadata.error.kind`: `overloaded`,
-`rate_limited`, `insufficient_funds`, `invalid_key`, `context_overflow`, `other`.
+`rate_limited`, `insufficient_funds`, `invalid_key`, `context_overflow`, `no_reply` (модель так и не начала отвечать),
+`other`. Неизвестный клиенту вид показывайте как `other`.
 
 **Версия истории.** Каждый ответ истории несёт заголовок `x-agent-chat-history-version` — SHA-256 полной истории
 (64 hex-знака). Он нужен для `watch` (раздел 7). Заголовок `cache-control: private, no-store`.

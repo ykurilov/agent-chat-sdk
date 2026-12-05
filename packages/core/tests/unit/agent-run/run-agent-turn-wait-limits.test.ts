@@ -204,11 +204,11 @@ describe("runAgentTurn: предел молчания потока модели"
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("провайдер открыл поток и молчит: по умолчанию в 89,999 с ещё ждём, в 90 с — тихий повтор; строка [молчание модели]", async () => {
+  it("провайдер открыл поток и молчит, запасного нет: по умолчанию в 89,999 с ещё ждём, в 90 с — тихий повтор; строка [молчание модели]", async () => {
     const model = scriptedModel([silentAfter(), saying("Готово.")]);
     const storage = await storageWithQuestion();
     const logged: string[] = [];
-    const reading = readAll(startTurn(storage, model, { logError: (line) => logged.push(line) }));
+    const reading = readAll(startTurn(storage, model, { logError: (line) => logged.push(line), providerFallback: false }));
 
     await vi.advanceTimersByTimeAsync(89_999);
     expect(model.doStreamCalls).toHaveLength(1);
@@ -221,29 +221,29 @@ describe("runAgentTurn: предел молчания потока модели"
     expect(model.doStreamCalls[0]!.abortSignal?.aborted).toBe(true);
   });
 
-  it("молчит и после повтора, запасного нет — через ~3 мин ход кончается error вида overloaded, а не висит", async () => {
+  it("молчит и после повтора, запасного нет — через ~3 мин ход кончается error вида no_reply, а не висит", async () => {
     const model = scriptedModel([silentAfter()]);
     // Две попытки по 90 с и одна пауза повтора (1 с, разброс до 25%).
     const { chunks, answer } = await runWithClock(model, 2 * 90_000 + 1_250, { providerFallback: false });
     expect(answer.status).toBe("error");
-    expect(answer.error?.kind).toBe("overloaded");
-    expect(chunks.filter((chunk) => chunk.type === "error")).toEqual([{ type: "error", errorText: "overloaded" }]);
+    expect(answer.error?.kind).toBe("no_reply");
+    expect(chunks.filter((chunk) => chunk.type === "error")).toEqual([{ type: "error", errorText: "no_reply" }]);
     expect(model.doStreamCalls).toHaveLength(2);
   });
 
-  it("молчит и после повтора, запасной есть — через ~3 мин ответ от запасного", async () => {
+  it("молчит, запасной есть — через ~1,5 мин ответ от запасного, без повтора у основного", async () => {
     const primary = scriptedModel([silentAfter()]);
     const backup = scriptedModel([saying("Ответ запасного.")]);
-    const { answer, logged } = await runWithClock(primary, 2 * 90_000 + 1_250, {
+    const { answer, logged } = await runWithClock(primary, 90_000 + 1_000, {
       catalog: mockCatalog({ mock: primary, "mock-backup": backup }),
       providerFallback: {},
     });
-    expect(primary.doStreamCalls).toHaveLength(2);
+    expect(primary.doStreamCalls).toHaveLength(1);
     expect(backup.doStreamCalls).toHaveLength(1);
     expect(answer.status).toBe("complete");
     expect(answer.providerId).toBe("mock-backup");
     expect(textOf(answer.parts)).toBe("Ответ запасного.");
-    expect(logged.filter((line) => line.includes("ждали=первый-кусок"))).toHaveLength(2);
+    expect(logged.filter((line) => line.includes("ждали=первый-кусок"))).toHaveLength(1);
   });
 
   it("замолчал посреди ответа: по умолчанию 120 с между кусками — строка [молчание модели], затем автопродолжение", async () => {
@@ -258,7 +258,7 @@ describe("runAgentTurn: предел молчания потока модели"
   it("свои сроки: 10 с до первого куска и 5 с между кусками", async () => {
     const first = scriptedModel([silentAfter(), saying("Готово.")]);
     const storage = await storageWithQuestion();
-    const reading = readAll(startTurn(storage, first, { modelSilence: { firstChunkMs: 10_000, betweenChunksMs: 5_000 }, logError: () => {} }));
+    const reading = readAll(startTurn(storage, first, { modelSilence: { firstChunkMs: 10_000, betweenChunksMs: 5_000 }, providerFallback: false, logError: () => {} }));
     await vi.advanceTimersByTimeAsync(9_999);
     expect(first.doStreamCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1 + 1_250);

@@ -18,6 +18,8 @@ import type { ModelSilenceLimits } from "../provider-errors/model-silence";
 import { withoutLoneSurrogates } from "../text/safe-truncate";
 import { hasAnswerContent } from "./auto-continue";
 import { observeModelCalls } from "./observe-model-calls";
+import { modelRequestSize } from "./request-size";
+import { withImageWeight } from "./image-weight";
 import { withCacheMark } from "./step-cache-mark";
 import type { ModelCallObservation } from "./observe-model-calls";
 import { lengthCutForModel } from "./length-cut";
@@ -58,6 +60,9 @@ export interface ModelRequest {
   noteAfterApprovals?: ModelMessage[];
 }
 
+/** С какого веса запрос без картинок пишется в журнал (`[размер запроса]`), байт. */
+const LOGGED_REQUEST_BYTES = 512 * 1024;
+
 /**
  * Запрос к модели для `streamText`, построенный под кэш: неизменная инструкция первой,
  * инструменты по имени, история в конце; чужие рассуждения из истории вырезаны, вызовы без результата закрыты,
@@ -91,6 +96,8 @@ export async function buildModelRequest(input: {
   serviceBlocks?: readonly ServiceBlockFormat[];
   /** Вложения: части `file` истории заменяются тем, что увидит выбранная модель. Нет расширения — части убираются. */
   attachments?: MessageAttachments;
+  /** Ответ, который строит этот запрос (ход и его продолжение): его часть в истории не закрывает текущий ход. */
+  answerId?: string;
   /**
    * Пометки смены режима (голосовой режим: «отвечай коротко и разговорно» и «разговор снова текстом»): отдельной текстовой
    * частью в конце сообщения человека, где режим сменился (см. `withModeNotes`). Выводятся из отметок в истории и в историю
@@ -116,12 +123,16 @@ export async function buildModelRequest(input: {
   maxOutputTokens?: number;
   env: Record<string, string | undefined>;
   fetch?: typeof globalThis.fetch;
-  /** Журнал сервера: строки `[повтор]` и `[молчание модели]`. Нет — повторы молчат. */
+  /** Журнал сервера: строки `[размер запроса]` (с картинками или от 512 КБ), `[повтор]` и `[молчание модели]`. Нет — повторы молчат. */
   logError?: (message: string, error?: unknown) => void;
   /** Сроки молчания потока для обёртки повторов. Сам запрос они не меняют (кэш). Нет — по умолчанию. */
   modelSilence?: ModelSilenceLimits;
   /** Повторять ли молчание до первого куска у того же провайдера (`TransientRetryContext.repeatSilence`). Нет — да. */
   repeatSilence?: () => boolean;
+  /** Молчание до первого куска случилось (`TransientRetryContext.onFirstChunkSilence`). */
+  onFirstChunkSilence?: () => void;
+  /** Модель начала отвечать (`TransientRetryContext.onFirstChunk`). */
+  onFirstChunk?: () => void;
   /** Паузы повторов до запасного; undefined у callback — обычные повторы без перехода. */
   retryDelaysMs?: () => readonly number[] | undefined;
   /** Каждый запрос к модели (повторы — тоже), на который провайдер начал отвечать. Сам запрос не меняет. */
@@ -158,6 +169,8 @@ export async function buildModelRequest(input: {
     logError: input.logError,
     ...silenceOfProvider(provider, input.modelSilence),
     ...(input.repeatSilence && { repeatSilence: input.repeatSilence }),
+    ...(input.onFirstChunkSilence && { onFirstChunkSilence: input.onFirstChunkSilence }),
+    ...(input.onFirstChunk && { onFirstChunk: input.onFirstChunk }),
     ...(input.retryDelaysMs && { retryDelaysMs: input.retryDelaysMs }),
   });
   const tools = input.tools ? sortToolsByName(input.tools) : undefined;
@@ -177,14 +190,29 @@ export async function buildModelRequest(input: {
     replayPastTurns: profile.reasoning.replayPastTurns,
   });
   const providerRequest = provider.requestOptions({ chatId: input.sessionId ?? input.chatId, profile });
+  // Текущий ход — с первого сообщения человека, на которое ещё нет ответа: его картинки уходят как загружены.
+  const currentMessageIds = currentHumanMessageIds(input.history, input.answerId);
   const visibleHistory = input.attachments
-    ? await input.attachments.prepareHistory({ chatId: input.chatId, history, model: { profile, providerId: provider.id } })
+    ? await input.attachments.prepareHistory({ chatId: input.chatId, history, model: { profile, providerId: provider.id }, currentMessageIds })
     : withoutFileParts(history);
+  // Каждое сообщение переводится отдельно: две половины дают те же сообщения, что целиком, и видно начало хода.
+  const turnFrom = visibleHistory.findIndex((message) => currentMessageIds.has(message.id));
+  const split = turnFrom < 0 ? visibleHistory.length : turnFrom;
+  const toModel = (messages: AgentChatMessage[]) => convertToModelMessages(messages, { tools, convertDataPart: dataPartForModel });
+  const currentModel = await toModel(visibleHistory.slice(split));
+  const converted = withGreetingLead(withUnansweredMarked([...(await toModel(visibleHistory.slice(0, split))), ...currentModel]));
+  const turnStart = currentModel.length > 0 ? converted.indexOf(currentModel[0]!) : converted.length;
+  const imageWeight = input.attachments?.imageWeight;
   const historyMessages = withLastMessageMark(
-    withGreetingLead(withUnansweredMarked(await convertToModelMessages(visibleHistory, { tools, convertDataPart: dataPartForModel }))),
+    await withImageWeight(converted, { turnStart, ...(imageWeight && { settings: imageWeight }) }),
     providerRequest.lastMessageProviderOptions,
   );
   const messages = input.tailMessages ? [...historyMessages, ...input.tailMessages] : historyMessages;
+  if (input.logError) {
+    // Только запросы с картинками или тяжёлые: обычный текстовый ход журнал не засоряет.
+    const size = modelRequestSize(input.instructions, messages);
+    if (size.images > 0 || size.bytes >= LOGGED_REQUEST_BYTES) input.logError(`[размер запроса] чат=${input.chatId} модель=${profile.id} провайдер=${provider.id} байт=${size.bytes} картинок=${size.images} вес_картинок=${size.imageBytes}`);
+  }
   const level = effectiveReasoningLevel(profile, input.reasoning);
   const maxOutputTokens = input.maxOutputTokens ?? profile.maxOutputTokens;
   const reasoningRequest =
@@ -211,6 +239,24 @@ export async function buildModelRequest(input: {
     ...(maxOutputTokens !== undefined && { maxOutputTokens }),
     ...(held.note && { noteAfterApprovals: await convertToModelMessages([held.note]) }),
   };
+}
+
+/**
+ * Сообщения человека текущего хода: с конца истории до ответа модели — кроме продолжаемого ответа `answerId`.
+ * Фоновый ход без нового сообщения человека — пустой набор: старые картинки не становятся «текущими». Служебные
+ * сообщения (пометки, заметки продолжения) появляются позже, при сборке, и границу не сдвигают.
+ */
+function currentHumanMessageIds(history: readonly AgentChatMessage[], answerId: string | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (let index = history.length - 1; index >= 0; index--) {
+    const message = history[index]!;
+    if (message.role === "assistant") {
+      if (answerId !== undefined && message.id === answerId) continue;
+      break;
+    }
+    if (message.role === "user" && !isStateMessage(message)) ids.add(message.id);
+  }
+  return ids;
 }
 
 /**

@@ -25,6 +25,23 @@ export interface AttachmentLimits {
   imageCacheBytes: number;
   /** Одновременных ужатий картинок при загрузке; остальные ждут очереди. По умолчанию — половина ядер, не меньше одного. */
   maxParallelImageFits: number;
+  /**
+   * Длинная сторона облегчённой копии картинки в запросе к модели, пикселей. Копией уходят картинки прошлых ходов (и
+   * человека, и из результатов инструментов) и картинки текущего хода сверх `currentImagesBytes`. Копия — JPEG; картинка
+   * с прозрачностью — PNG, а если PNG тяжелее 512 КБ — WebP (прозрачность сохраняется). По умолчанию 1024.
+   */
+  pastImageSide: number;
+  /**
+   * Общий вес картинок прошлых ходов (человека и из результатов инструментов) в одном запросе (base64), байт. Сверх него самые старые заменяются пометкой (или
+   * плашкой `imagesForBlindModels` — модель посмотрит картинку инструментом). Граница двигается шагами в половину
+   * предела, а не каждый ход: начало запроса стабильно, кэш модели цел. По умолчанию 4 МБ.
+   */
+  pastImagesBytes: number;
+  /**
+   * Вес картинок человека в текущем ходе (base64), байт. Не больше — уходят как загружены; больше — все картинки этого
+   * хода уходят облегчённой копией. По умолчанию 6 МБ: с прошлыми картинками запрос остаётся около 10 МБ.
+   */
+  currentImagesBytes: number;
 }
 
 export const defaultAttachmentLimits: AttachmentLimits = {
@@ -38,8 +55,25 @@ export const defaultAttachmentLimits: AttachmentLimits = {
   maxParallelUploadsPerUser: 3,
   imageCacheBytes: 128 * 1024 * 1024,
   maxParallelImageFits: Math.max(1, Math.floor(availableParallelism() / 2)),
+  pastImageSide: 1024,
+  pastImagesBytes: 4 * 1024 * 1024,
+  currentImagesBytes: 6 * 1024 * 1024,
 };
 
+/** Лимиты картинок в запросе: положительные целые. */
+const IMAGE_WEIGHT_LIMITS = ["pastImageSide", "pastImagesBytes", "currentImagesBytes"] as const;
+
 export function resolveAttachmentLimits(limits: Partial<AttachmentLimits> | undefined): AttachmentLimits {
-  return { ...defaultAttachmentLimits, ...limits };
+  const resolved = { ...defaultAttachmentLimits, ...definedOnly(limits ?? {}) };
+  for (const key of IMAGE_WEIGHT_LIMITS) {
+    const value = resolved[key];
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new TypeError(`limits.${key}: нужно положительное целое число, получено ${String(value)}`);
+    }
+  }
+  return resolved;
+}
+
+function definedOnly<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
 }

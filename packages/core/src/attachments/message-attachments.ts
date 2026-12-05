@@ -59,7 +59,28 @@ export interface MessageAttachments {
     chatId: string;
     history: readonly AgentChatMessage[];
     model: { profile: ModelProfile; providerId: string };
+    /**
+     * Сообщения человека текущего хода: их картинки уходят как загружены, остальные — облегчёнными. Пустой набор —
+     * текущего хода нет (фоновый ход). Нет — последнее сообщение `user`.
+     */
+    currentMessageIds?: ReadonlySet<string>;
   }): Promise<AgentChatMessage[]>;
+  /**
+   * Вес картинок в запросе (`withImageWeight`): предел картинок прошлых ходов и облегчение картинок из результатов
+   * инструментов. Нет — предел по умолчанию, картинки инструментов не облегчаются (только заменяются пометкой сверх предела).
+   */
+  imageWeight?: ImageWeightSettings;
+}
+
+/** Настройки веса картинок в запросе к модели. */
+export interface ImageWeightSettings {
+  /** Общий вес картинок прошлых ходов (base64), байт; сверх — самые старые заменяются пометкой. */
+  pastImagesBytes: number;
+  /**
+   * Облегчённая копия картинки из результата инструмента; одни и те же байты — один и тот же результат (кэш модели).
+   * Не картинка — `null`: картинка остаётся как есть.
+   */
+  lighten?: (image: { bytes: Uint8Array; mediaType: string }) => Promise<{ bytes: Uint8Array; mediaType: string } | null>;
 }
 
 /** Вложения отклонены: текст безопасно показать собеседнику; `kind` — для клиента. */

@@ -58,6 +58,8 @@ export const demoUsers = ["anna", "boris"] as const;
 /** Выбор для новых чатов: DeepSeek 4.1 Flash у самого DeepSeek. */
 const demoDefaultChoice = { modelId: "deepseek-4.1-flash", providerId: "deepseek" } as const;
 const mockKeyEnv = "DEMO_MOCK_API_KEY";
+/** Срок хода у Claude Haiku 5.5 в заглушке: столько ждёт e2e, пока ход закроется по сроку. */
+const DEMO_TURN_TIMEOUT_MS = 4_000;
 
 /** Папка файлов вложений: рядом с базой, с тем же именем. */
 export function attachmentsDirectory(databaseFile: string): string {
@@ -361,6 +363,8 @@ export async function createDemoApp(options: DemoAppOptions) {
       liveDemos: true,
       // Запасные провайдеры явно: проверки «перегрузка у первого» не зависят от значения по умолчанию в модуле.
       providerFallback: {},
+      // Срок хода только в заглушке и только у модели, которой проверки не отвечают: e2e «модель не ответила вовремя».
+      ...(mock && { turnTimeoutMs: { byModel: { "claude-haiku-5.5": DEMO_TURN_TIMEOUT_MS } } }),
       // Помощник «исследователь»: поручение видно в ленте строкой с шагами (T085 этапа 10 фичи 027).
       helpers: { researcher: researcherHelper },
     }, skills),

@@ -22,6 +22,12 @@ describe("словарь надписей", () => {
     render(<ChatLabelsProvider labels={oldLabels}><Waiting /></ChatLabelsProvider>);
     expect(screen.getByText(original.approvalWaitingForTurn!)).toBeTruthy();
   });
+  it.each([russianLabels, englishLabels])("свой словарь сбоев без no_reply получает подпись «модель не ответила» в своём языке ($locale)", (original) => {
+    const { no_reply: _omitted, ...oldErrors } = original.errors;
+    function NoReply() { return <p>{useChatLabels().errors.no_reply}</p>; }
+    render(<ChatLabelsProvider labels={{ ...original, errors: oldErrors }}><NoReply /></ChatLabelsProvider>);
+    expect(screen.getByText(original.errors.no_reply)).toBeTruthy();
+  });
   it("без провайдера отдаёт russianLabels", () => {
     render(<SendAndStop />);
     expect(screen.getByText("Отправить | Остановить | Думал 3 сек")).toBeTruthy();
@@ -188,6 +194,8 @@ describe("словарь надписей", () => {
       answerInterrupted: "Ответ прерван",
       answerStoppedEmpty: "Ответ остановлен до начала",
       answerInterruptedEmpty: "Ответ оборвался до начала",
+      answerTimedOutEmpty: "Модель не ответила вовремя",
+      answerTimedOut: "Ответ оборван по времени",
       answerEmpty: "Модель не дала ответа",
       externalImageLink: "картинка",
       answerCutByLength: "Ответ оборван по длине",
@@ -208,6 +216,7 @@ describe("словарь надписей", () => {
         insufficient_funds: "На счёте провайдера закончились деньги",
         invalid_key: "Ключ провайдера не подходит",
         context_overflow: "Переписка не помещается в модель. Начните новый чат или выберите модель с большим окном",
+        no_reply: "Модель не начала отвечать. Попробуйте ещё раз",
         other: "Что-то пошло не так, попробуйте ещё раз",
         signed_out: "Вход истёк. Войдите снова",
         too_many_turns: "Уже идут ответы в других чатах. Дождитесь, пока один закончится, и отправьте снова",

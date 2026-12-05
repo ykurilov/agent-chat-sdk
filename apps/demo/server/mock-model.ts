@@ -816,7 +816,9 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
       const withAttachments = attachmentAnswer(prompt);
       const place = placeInRequest(prompt);
       const long = /длинн|бесконечн/i.test(question);
-      const stream = /подольше/i.test(question)
+      const stream = /промолчи/i.test(question)
+        ? silentStream(abortSignal)
+        : /подольше/i.test(question)
         ? longThinkingStream()
         : simulateReadableStream({
             chunks: /оборвись посреди ответа/i.test(question)
@@ -860,6 +862,17 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
           }),
         ),
       };
+    },
+  });
+}
+
+/** «промолчи»: модель не присылает ни куска, пока ход не отменит запрос (срок хода, «Стоп»). */
+function silentStream(abortSignal: AbortSignal | undefined): ReadableStream<LanguageModelV4StreamPart> {
+  return new ReadableStream({
+    start(controller) {
+      const stop = () => controller.error(abortSignal?.reason ?? new DOMException("aborted", "AbortError"));
+      if (abortSignal?.aborted) stop();
+      else abortSignal?.addEventListener("abort", stop, { once: true });
     },
   });
 }

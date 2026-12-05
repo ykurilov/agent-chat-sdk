@@ -9,7 +9,7 @@ export type AnswerStatus = "streaming" | "complete" | "stopped" | "error" | "int
 
 export type FinalAnswerStatus = Exclude<AnswerStatus, "streaming">;
 
-export type ChatErrorKind = "overloaded" | "rate_limited" | "insufficient_funds" | "invalid_key" | "context_overflow" | "other";
+export type ChatErrorKind = "overloaded" | "rate_limited" | "insufficient_funds" | "invalid_key" | "context_overflow" | "no_reply" | "other";
 
 /**
  * Подробности сбоя провайдера для того, кому приложение их открыло (право `errorDetails`): кто не ответил и почему.

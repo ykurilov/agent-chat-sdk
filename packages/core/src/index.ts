@@ -287,7 +287,8 @@ export type {
 export { GREETING_ID_PREFIX } from "./subject-chats/greeting-replacement";
 export type { GreetingRecognition, NotAGreetingReason, ReplaceGreetingInput, ReplaceGreetingResult } from "./subject-chats/greeting-replacement";
 export { AttachmentRejectedError, withoutFileParts } from "./attachments/message-attachments";
-export type { IncomingFilePart, MessageAttachments, StoredFilePart } from "./attachments/message-attachments";
+export type { ImageWeightSettings, IncomingFilePart, MessageAttachments, StoredFilePart } from "./attachments/message-attachments";
+export { DEFAULT_PAST_IMAGES_BYTES, droppedPastImageWeight } from "./agent-run/image-weight";
 export type { ChatImageReference } from "./attachments/chat-image-numbers";
 /** @internal Чтение серверной метки пакетом attachments. */
 export { CHAT_IMAGE_NUMBER_PART, chatImageReferences } from "./attachments/chat-image-numbers";

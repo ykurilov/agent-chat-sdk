@@ -3,7 +3,7 @@ import { AUTO_CONTINUES_PER_TURN, autoContinuePauseMs } from "./auto-continue";
 import { isAccessRefusal } from "../provider-errors/classify-provider-error";
 import { isProviderOutage } from "../provider-errors/provider-outages";
 import type { ProviderOutageKind } from "../provider-errors/provider-outages";
-import { isProviderSilence } from "../provider-errors/transient-retry-middleware";
+import { FirstChunkTimeoutError, isProviderSilence } from "../provider-errors/transient-retry-middleware";
 import type { ChatErrorKind } from "../conversation/types";
 import type { AttemptResult } from "./turn-attempt";
 
@@ -127,6 +127,12 @@ export function decideNextAttempt(
      * Нет — молчание идёт прежним путём.
      */
     silenceSwitch?: { done: number; max: number; nextProviderId?: string | undefined };
+    /**
+     * Сколько раз подряд модель молчала до первого куска, у всех провайдеров, без ответа между ними. Второе подряд закрывает ход: тот же
+     * запрос, скорее всего, слишком тяжёл, и запасной или новый заход только съели бы срок хода. Явный переход при
+     * молчании (`onSilence`, свой `maxSwitches`) главнее.
+     */
+    firstChunkSilences?: number;
   },
 ): NextAttempt {
   const silenceSwitch = state.silenceSwitch;
@@ -138,6 +144,7 @@ export function decideNextAttempt(
   ) {
     return { action: "restart-step", providerId: silenceSwitch.nextProviderId };
   }
+  if (result.error instanceof FirstChunkTimeoutError && (state.firstChunkSilences ?? 0) >= 2) return { action: "fail" };
   if (result.kind === "context_overflow") {
     if (state.overflowCompaction?.history) return { action: "compact-and-continue", scope: "history" };
     if (state.overflowCompaction?.answerSteps) return { action: "compact-and-continue", scope: "answer-steps" };

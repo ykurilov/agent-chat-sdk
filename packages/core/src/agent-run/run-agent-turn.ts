@@ -1,3 +1,4 @@
+import { withImageWeight } from "./image-weight";
 import { withAnswerReasoning } from "../conversation/answer-reasoning";
 import { stepCountIs, streamText } from "ai";
 import type { ModelMessage, StopCondition, ToolSet, UIMessageChunk } from "ai";
@@ -31,7 +32,7 @@ import type { ModelCatalog, ModelProfile, ProviderDescription, ResolvedModel } f
 import { classifyProviderError, isKeyLimit } from "../provider-errors/classify-provider-error";
 import { describeProviderFailure } from "../provider-errors/provider-failure-log";
 import { providerErrorDetails } from "../provider-errors/provider-error-details";
-import { sleep } from "../provider-errors/transient-retry-middleware";
+import { FirstChunkTimeoutError, sleep } from "../provider-errors/transient-retry-middleware";
 import { createProviderOutages, isProviderOutage } from "../provider-errors/provider-outages";
 import type { ProviderOutageKind, ProviderOutages } from "../provider-errors/provider-outages";
 import type { LongTermMemory } from "../memory/long-term-memory";
@@ -61,6 +62,8 @@ import { createTurnBudget } from "./turn-budget";
 import type { TurnBudget } from "./turn-budget";
 import type { TurnSpendingRules } from "../spending/spending-limits";
 import { LENGTH_CUT_PART_TYPE } from "./length-cut";
+import { TURN_TIMEOUT_PART_TYPE } from "./turn-timeout-mark";
+import { turnStopReasonOf } from "../running-answers/live-turns";
 import { createDataChangeNotifier } from "./data-changes";
 import type { ModeNotes } from "./mode-notes";
 import { createTurnThoughtTitles, THOUGHT_TITLES_SETTLE_MS } from "../thought-titles/turn-thought-titles";
@@ -775,6 +778,11 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       // Переход посреди ответа при молчании модели (`providerFallback.onSilence`).
       const silenceSwitch = silenceSetting;
       let silenceSwitches = 0;
+      // Молчаний до первого куска подряд, у всех провайдеров, без ответа между ними: второе подряд закрывает ход — тот же
+      // тяжёлый запрос не гоняется по кругу, пока не выйдет весь срок хода. Первый кусок любого запроса сбрасывает счёт.
+      let firstChunkSilences = 0;
+      /** Запасной по сбою до первого куска ещё доступен: молчание у того же провайдера тогда не повторяется. */
+      const fallbackReady = () => !contentSeen && !fallbackUsed && remainingFallbacks().length > 0 && stepsDone < maxSteps;
       // Шаг запасного кончился: следующий шаг — снова у основного (`scope: "step"`). Только для запасного, выбранного
       // переходом при молчании: запасной по перегрузке остаётся до конца хода.
       let backToPrimary = false;
@@ -828,12 +836,16 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             garbledTail,
             forgedBlocks,
             sealedAnswer,
-            // Есть куда перейти при молчании — у того же провайдера оно не повторяется.
-            repeatSilence: () => silenceTarget() === undefined,
-            retryDelaysMs: () =>
-              !contentSeen && !fallbackUsed && remainingFallbacks().length > 0 && stepsDone < maxSteps
-                ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS
-                : undefined,
+            // Тихий повтор у того же провайдера — только при первом молчании подряд и когда перейти некуда: есть куда —
+            // сразу туда, а второе молчание подряд закрывает ход.
+            repeatSilence: () => firstChunkSilences <= 1 && silenceTarget() === undefined && !fallbackReady(),
+            onFirstChunkSilence: () => {
+              firstChunkSilences += 1;
+            },
+            onFirstChunk: () => {
+              firstChunkSilences = 0;
+            },
+            retryDelaysMs: () => (fallbackReady() ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS : undefined),
             ...(silenceSwitch.scope === "step" &&
               switchedBySilence && {
                 backToPrimary: () => {
@@ -899,6 +911,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
           overflowCompaction: overflowCompaction(),
           autoContinue: { done: autoContinues, approvalRequested: pendingHumanInput(parts, input.waitingWidgets).length > 0 },
           silenceSwitch: { done: silenceSwitches, max: silenceSwitch.maxSwitches, nextProviderId: silenceTarget() },
+          firstChunkSilences,
         });
         // Шаги хода кончились — новой попытке делать нечего.
         let next: NextAttempt = stepsDone < maxSteps ? decideNextAttempt(result, nextState()) : { action: "fail" };
@@ -1013,6 +1026,8 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
           continue;
         }
         errorKind = errorKindForPerson(result.kind, firstOutage);
+        // Модель так и не начала отвечать: человеку — «модель не ответила», а не «перегружена».
+        if (errorKind === result.kind && result.error instanceof FirstChunkTimeoutError) errorKind = "no_reply";
         // Человеку причина основного — и подробности про него, даже если запасной упал так же.
         errorDetails = errorKind === firstOutage ? firstOutageDetails : detailsOf(result.error, providerId);
         errors = errorKind === result.kind ? attempt.errors : [{ type: "error", errorText: errorKind }];
@@ -1133,6 +1148,13 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         : pendingHumanInput(parts, input.waitingWidgets).length > 0
           ? "awaiting_approval"
           : "complete";
+    // Ход закрыл общий срок хода, а не «Стоп» человека: отметка в ответе — экран подпишет остановку честно, и после
+    // перезагрузки тоже. Перехваченный другой копией ответ её не получает: его запись не трогается.
+    if (status === "stopped" && !takeover.signal.aborted && turnStopReasonOf(turnInput.abortSignal) === "timeout") {
+      const mark = { type: TURN_TIMEOUT_PART_TYPE, data: true } as const;
+      parts = [...parts, mark];
+      emitToClient(mark);
+    }
     // Инструмент кончил ход с готовым текстом, а ход кончился раньше (в том же шаге ждёт подтверждения другой вызов,
     // «Стоп», сбой): текст человеку не ушёл. Ход после ответа человека новый — просьба туда не переходит.
     if (endTurns.hasText()) logError(`[endTurn] чат=${input.chatId} готовый текст не показан: ход кончился со статусом ${status}`);
@@ -1398,6 +1420,10 @@ async function runAnswerAttempt(
     sealedAnswer: ReturnType<typeof createSealedAnswerGuard>;
     /** Повторять ли молчание до первого куска у того же провайдера. */
     repeatSilence: () => boolean;
+    /** Молчание до первого куска случилось: ход считает их подряд. */
+    onFirstChunkSilence: () => void;
+    /** Модель начала отвечать: счёт молчаний подряд сбрасывается. */
+    onFirstChunk: () => void;
     retryDelaysMs: () => readonly number[] | undefined;
     /** Есть — попытка у запасного: после шага, за которым ход пошёл бы дальше, она кончается и зовёт это. */
     backToPrimary?: () => void;
@@ -1500,6 +1526,8 @@ async function openAttempt(
     forgedBlocks: ReturnType<typeof createForgedBlockGuard>;
     sealedAnswer: ReturnType<typeof createSealedAnswerGuard>;
     repeatSilence: () => boolean;
+    onFirstChunkSilence: () => void;
+    onFirstChunk: () => void;
     retryDelaysMs: () => readonly number[] | undefined;
     backToPrimary?: () => void;
     /** Каждый завершённый шаг попытки: причина конца. */
@@ -1589,6 +1617,7 @@ async function openAttempt(
   } = input;
   const request = await buildModelRequest({
     ...requestInput,
+    answerId: input.messageId,
     serviceBlocks: input.serviceBlocks ?? CORE_SERVICE_BLOCKS,
     providerId,
     history: attempt.history,
@@ -1596,6 +1625,8 @@ async function openAttempt(
     ...(attempt.tailMessages && { tailMessages: attempt.tailMessages }),
     logError,
     repeatSilence: attempt.repeatSilence,
+    onFirstChunkSilence: attempt.onFirstChunkSilence,
+    onFirstChunk: attempt.onFirstChunk,
     retryDelaysMs: attempt.retryDelaysMs,
     ...(turnObserver && { observe: { observer: turnObserver, ownerId: input.ownerId ?? "", messageId: input.messageId, purpose: "answer" as const } }),
     ...(tools && { tools: approval.tools }),
@@ -1673,7 +1704,9 @@ async function openAttempt(
       }
       const turnStep = attempt.steps.done + stepNumber;
       // Заметка продолжения после подтверждения — за результатами одобренных вызовов (AI SDK выполнил их до шага 0).
-      const withNote = stepNumber === 0 && noteAfterApprovals ? [...stepMessages, ...noteAfterApprovals] : stepMessages;
+      // Картинки инструментов из шагов этого хода облегчаются, как только модель на них ответила; начало запроса уже разобрано.
+      const weighed = stepNumber === 0 ? stepMessages : await withImageWeight(stepMessages, { turnStart: 0, from: modelRequest.messages.length, ...(input.attachments?.imageWeight && { settings: input.attachments.imageWeight }) });
+      const withNote = stepNumber === 0 && noteAfterApprovals ? [...weighed, ...noteAfterApprovals] : weighed;
       const saved = stepMarks.messagesFor({ messages: withNote, stepNumber });
       const snapshot = snapshots
         ? await snapshots.messagesFor({

@@ -210,6 +210,7 @@ const FAILURE_REASONS: Record<ChatErrorKind, string> = {
   insufficient_funds: "у провайдера модели кончились средства",
   invalid_key: "провайдер модели не принял ключ",
   context_overflow: "задание не влезло в окно модели",
+  no_reply: "модель не начала отвечать",
   other: "сбой модели",
 };
 

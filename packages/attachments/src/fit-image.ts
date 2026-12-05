@@ -74,3 +74,41 @@ async function encodeWithinLimit(
   }
   return null;
 }
+
+/** Качество облегчённой копии (шкала 1–100): для картинки прошлого хода модели хватает. */
+const LIGHT_JPEG_QUALITY = 70;
+/** Прозрачная картинка остаётся PNG, пока копия не тяжелее этого; иначе — WebP с прозрачностью. */
+const LIGHT_PNG_MAX_BYTES = 512 * 1024;
+
+/**
+ * Облегчённая копия картинки прошлого хода: повёрнута по EXIF, длинная сторона не больше `maxSide`, JPEG; прозрачная —
+ * PNG, а тяжелее 512 КБ — WebP (прозрачность не теряется). Картинка уже в пределах и копия не легче — байты те же (`changed: false`). Не картинка или битые
+ * байты — `null`. Одни и те же байты и `maxSide` дают один и тот же результат: начало запроса между ходами не меняется.
+ */
+export async function lightenImage(bytes: Uint8Array, mediaType: string, maxSide: number): Promise<FittedImage | null> {
+  try {
+    const meta = await sharp(bytes, SHARP_OPTIONS).metadata();
+    if (!meta.width || !meta.height || meta.width * meta.height > MAX_INPUT_PIXELS) return null;
+    const turned = (meta.orientation ?? 1) >= 5;
+    const width = turned ? meta.height : meta.width;
+    const height = turned ? meta.width : meta.height;
+    const scale = Math.min(1, maxSide / width, maxSide / height);
+    const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+    const resized = (): Sharp => sharp(bytes, SHARP_OPTIONS).rotate().resize(size.width, size.height, { fit: "fill" });
+    let light: { bytes: Uint8Array; mediaType: string } | undefined;
+    if (meta.hasAlpha) {
+      const png = new Uint8Array(await resized().png().toBuffer());
+      light = png.length <= LIGHT_PNG_MAX_BYTES
+        ? { bytes: png, mediaType: "image/png" }
+        : { bytes: new Uint8Array(await resized().webp({ quality: LIGHT_JPEG_QUALITY, alphaQuality: 100 }).toBuffer()), mediaType: "image/webp" };
+    }
+    light ??= { bytes: new Uint8Array(await resized().flatten({ background: "#ffffff" }).jpeg({ quality: LIGHT_JPEG_QUALITY }).toBuffer()), mediaType: "image/jpeg" };
+    const upright = (meta.orientation ?? 1) === 1;
+    if (upright && scale === 1 && light.bytes.length >= bytes.length && fitsImageBytes(bytes.length)) {
+      return { bytes, mediaType, width, height, changed: false };
+    }
+    return { ...light, ...size, changed: true };
+  } catch {
+    return null;
+  }
+}
