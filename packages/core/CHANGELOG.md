@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-core
 
+## 0.121.0
+
+### Minor Changes
+
+- e570608: Живая доставка поправок во внешний ход (deliverCorrection).
+
 ## 0.120.0
 
 ### Minor Changes

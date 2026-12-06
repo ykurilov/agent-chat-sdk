@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { AgentChatMessage, AnswerStatus } from "./chat-types";
-import { isCorrection } from "./steering/corrections";
+import { isCorrection, withoutDeliveredCorrections } from "./steering/corrections";
 
 /** Ход закончен на экране: ответ получил итог. */
 export interface TurnFinishedEvent {
@@ -74,7 +74,9 @@ function finishedAnswerIds(messages: readonly AgentChatMessage[]): ReadonlySet<s
  * Ответы, законченные ради поправок, в конце ленты: цепочка «ответ, поправки, ответ…» перед последним ответом или
  * перед поправками, которые остались без ответа. По порядку.
  */
-function steeredAnswersBefore(messages: readonly AgentChatMessage[]): Array<{ id: string; status: FinalStatus }> {
+function steeredAnswersBefore(feed: readonly AgentChatMessage[]): Array<{ id: string; status: FinalStatus }> {
+  // Доставленная в идущий ход поправка — внутри ответа, а не граница между ответами.
+  const messages = withoutDeliveredCorrections(feed);
   const steered: Array<{ id: string; status: FinalStatus }> = [];
   let index = messages.at(-1)?.role === "assistant" ? messages.length - 2 : messages.length - 1;
   for (;;) {

@@ -59,6 +59,7 @@ describe("102 createChatServer передаёт службе все её опц�
       memory: sentinel("memory"),
       limits: sentinel("limits"),
       beforeTurn: () => {},
+      deliverCorrection: () => false,
       turnNotStarted: () => {},
       chatCapabilities: () => ({}),
       beforeCreateChat: () => {},

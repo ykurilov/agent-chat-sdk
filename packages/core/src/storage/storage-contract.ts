@@ -2052,6 +2052,16 @@ export function describeChatStorageContract(
         expect((await storage.getChat(chatInput.id))?.updatedAt).toBe(chatBefore!.updatedAt);
       });
 
+      it("законченный не штатно (остановлен «Стопом») — тоже готовый: части записаны", async (context) => {
+        const storage = await replaceStorage(context);
+        await storage.insertMessage(greeting());
+        await storage.insertMessage(streamingAnswer("a1", "g1", "2026-01-01T10:02:00.000Z"));
+        await storage.finishMessage("a1", { status: "stopped", parts: [{ type: "text", text: "Начал" }] });
+        const parts = [{ type: "text", text: "Начал" }, { type: "data-mark", data: { id: "p1" } }] as StoredMessage["parts"];
+        await expect(storage.replaceFinishedMessageParts("a1", { expectedParts: [{ type: "text", text: "Начал" }], parts })).resolves.toBe(true);
+        expect(await storage.getMessage("a1")).toMatchObject({ status: "stopped", parts });
+      });
+
       it("части изменились с прочтения, сообщение не готово или его нет — false, ничего не записано", async (context) => {
         const storage = await replaceStorage(context);
         await storage.insertMessage(greeting());

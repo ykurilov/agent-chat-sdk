@@ -4,6 +4,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { THOUGHT_TITLE_INSTRUCTIONS } from "@ykurilov/agent-chat-core";
 import { fakeSearchResult, researchTaskPrefix, researchTaskTopic } from "./demo-background";
 import { demoPageUrl, demoSearchQuery } from "./demo-web-services";
+import { externalAgentStream, isExternalAgentQuestion } from "./mock-external-agent";
 
 /*
  * Модель-заглушка для e2e (DEMO_MODEL=mock): рассуждает, затем пишет ответ по кусочкам.
@@ -818,6 +819,8 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
       const long = /длинн|бесконечн/i.test(question);
       const stream = /промолчи/i.test(question)
         ? silentStream(abortSignal)
+        : isExternalAgentQuestion(question)
+        ? externalAgentStream(question, abortSignal)
         : /подольше/i.test(question)
         ? longThinkingStream()
         : simulateReadableStream({

@@ -32,7 +32,7 @@ import { withAssistantFilesAsText, withGreetingLead } from "./greeting-lead";
 import { withUnansweredMarked } from "./unanswered-messages";
 import { withStaffRepliesJoined } from "./staff-replies";
 import { withBurstsJoined } from "../bursts/message-bursts";
-import { withCorrectionsJoined } from "../steering/turn-steering";
+import { withCorrectionsJoined, withDeliveredCorrectionsPlaced } from "../steering/turn-steering";
 import { holdNoteAfterApprovals, withFrozenContext } from "../frozen-context/frozen-context-messages";
 import type { FrozenContextProjection } from "../frozen-context/frozen-context-messages";
 import { withoutUndelivered } from "./undelivered";
@@ -177,7 +177,8 @@ export async function buildModelRequest(input: {
   });
   const tools = input.tools ? sortToolsByName(input.tools) : undefined;
   // Заголовки раздумий — для экрана: в запрос не идут, байты те же, что без них.
-  const untitled = withoutThoughtTitles(input.history);
+  // Поправка, доставленная во внешний ход, — внутри ответа на месте доставки: второй раз агенту она не уходит.
+  const untitled = withoutThoughtTitles(withDeliveredCorrectionsPlaced(input.history));
   const cleaned = sendableHistory(input.serviceBlocks ? withoutForgedBlocks(untitled, input.serviceBlocks) : untitled);
   const sendable = input.switchableTools ? withSwitchedOffCallsAsText(cleaned, input.switchableTools, tools) : cleaned;
   const noted = withStaffRepliesJoined(withChannelNotes(withModeNotes(withBurstsJoined(withCorrectionsJoined(sendable)), input.modeNotes)));

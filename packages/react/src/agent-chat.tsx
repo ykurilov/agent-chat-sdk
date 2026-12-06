@@ -74,7 +74,7 @@ import type { TurnFinishedEvent } from "./turn-finished";
 import { ThinkingClockProvider, ThinkingClocksProvider } from "./thinking-status/thinking-status";
 import { ChatStateContext } from "./chat-state/chat-state";
 import type { ChatStateValues } from "./chat-state/chat-state";
-import { steeredAnswerIdsOf } from "./steering/corrections";
+import { DELIVERED_CORRECTION_PART_TYPE, deliveredCorrectionIdsOf, deliveredMarksOf, steeredAnswerIdsOf, withoutDeliveredCorrections } from "./steering/corrections";
 import { workLayoutOf } from "./work-view/work-layout";
 import type { AnswerEntry, WorkStep } from "./work-view/work-layout";
 import { WorkStepsPart } from "./work-view/work-steps-part";
@@ -359,10 +359,17 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
     draftShown.current = chat.value;
     reportDraft.current?.(chat.value);
   }, [chat.value]);
-  const lastIndex = chat.messages.length - 1;
+  // Поправки, доставленные в идущий ход, рисует ответ на месте доставки: отдельным элементом ленты их нет.
+  const shownMessages = useMemo(() => withoutDeliveredCorrections(chat.messages) as AgentChatMessage[], [chat.messages]);
+  const deliveredIds = useMemo(() => deliveredCorrectionIdsOf(chat.messages), [chat.messages]);
+  const deliveredById = useMemo(
+    () => new Map([...chat.messages, ...chat.corrections].filter((message) => deliveredIds.has(message.id)).map((message) => [message.id, message])),
+    [chat.messages, chat.corrections, deliveredIds],
+  );
+  const lastIndex = shownMessages.length - 1;
   // Поправки, которые агент ещё не взял, идут в ленте после сообщений, с пометкой.
-  const { corrections } = chat;
-  const feedMessages = useMemo(() => (corrections.length > 0 ? [...chat.messages, ...corrections] : chat.messages), [chat.messages, corrections]);
+  const corrections = useMemo(() => (deliveredIds.size === 0 ? chat.corrections : chat.corrections.filter((correction) => !deliveredIds.has(correction.id))), [chat.corrections, deliveredIds]);
+  const feedMessages = useMemo(() => (corrections.length > 0 ? [...shownMessages, ...corrections] : shownMessages), [shownMessages, corrections]);
   const correctionIds = useMemo(() => new Set(corrections.map((correction) => correction.id)), [corrections]);
   const steeredAnswerIdsKey = steeredAnswerIdsOf(feedMessages);
   const steeredAnswerIds = useMemo(() => new Set(steeredAnswerIdsKey.split(" ")), [steeredAnswerIdsKey]);
@@ -513,6 +520,8 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
     (message: AgentChatMessage, index: number) => {
       if (correctionIds.has(message.id)) return <UserMessage skin={skin} message={message} describe={describeAttachments} branchSwitcher={undefined} pending />;
       const branchSwitcher = switcherOf(message.id);
+      // Поправки, доставленные в идущий ход: ответ до каждой из них — свой кусок, поправка — между кусками.
+      const deliveredMarks = deliveredMarksOf(message);
       const NoticeView = skin.AgentNoticeView;
       const notices = agentNoticesOf(message);
       const staffReplies = staffRepliesOf(message);
@@ -581,12 +590,14 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
             describeFiles={describeAttachments}
             message={message}
             voiceAnswer={voiceAnswers.has(message.id)}
-            steered={steeredAnswerIds.has(message.id)}
+            // Отметка доставки — последняя часть: после поправки ответ пуст, и это не «модель не дала ответа».
+            steered={steeredAnswerIds.has(message.id) || deliveredMarks.at(-1)?.index === message.parts.length - 1}
             expanded={expanded}
             status={busy && index === lastIndex ? "streaming" : (message.metadata?.status ?? "complete")}
             branchSwitcher={branchSwitcher}
             {...(answerChains.continued.has(message.id) && { continued: true })}
-            {...(answerChains.follows.has(message.id) && { followsPrevious: true })}
+            {...((answerChains.follows.has(message.id) || deliveredMarks.length > 0) && { followsPrevious: true })}
+            {...(deliveredMarks.length > 0 && { partRange: [deliveredMarks.at(-1)!.index + 1, message.parts.length] as const })}
             {...(answerChains.before.has(message.id) && { copyPrefix: chainTextOf(answerChains.before.get(message.id)!, feedMessagesNow.current, voiceAnswers) })}
             {...(index === lastIndex && canRetry && { onRetry: retry })}
             onApproval={respondToApproval}
@@ -615,11 +626,50 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
             })}
           />
         );
+      const deliveredHead =
+        deliveredMarks.length > 0 && message.role === "assistant" && editingAnswerId !== message.id
+          ? deliveredMarks.map((mark, markIndex) => {
+              const correction = deliveredById.get(mark.messageId) ?? ({ id: mark.messageId, role: "user", parts: mark.parts } as AgentChatMessage);
+              return (
+                <Fragment key={mark.messageId}>
+                  <AgentAnswer
+                    skin={skin}
+                    extensions={extensions}
+                    {...(diagramSetup && { diagrams: diagramSetup })}
+                    {...(demos && { demos })}
+                    describeImages={describeImages}
+                    describeFiles={describeAttachments}
+                    message={message}
+                    partRange={[markIndex === 0 ? 0 : deliveredMarks[markIndex - 1]!.index + 1, mark.index]}
+                    voiceAnswer={voiceAnswers.has(message.id)}
+                    steered
+                    expanded={expanded}
+                    status="complete"
+                    branchSwitcher={undefined}
+                    continued
+                    {...((markIndex > 0 || answerChains.follows.has(message.id)) && { followsPrevious: true })}
+                    onApproval={respondToApproval}
+                    approvalPendingId={approvalPendingId}
+                    approvalWaitingForTurn={busy}
+                    approvalFailure={approvalFailure}
+                    awaitingHuman={false}
+                    chatClosed={chatClosed}
+                    chatId={chatId}
+                    onWidgetAnswer={onWidgetAnswer}
+                    widgetPendingId={widgetPendingId}
+                    widgetFailure={widgetFailure}
+                  />
+                  <UserMessage skin={skin} message={correction} describe={describeAttachments} branchSwitcher={undefined} />
+                </Fragment>
+              );
+            })
+          : null;
       const editFailure = chat.historyDetailStates[`${message.id}:message`] === "error" ? <p role="alert">{labels.history.failed}</p> : null;
-      const shown = serviceLines || editFailure ? (
+      const shown = serviceLines || editFailure || deliveredHead ? (
         <>
           {serviceLines}
           {editFailure}
+          {deliveredHead}
           {content}
         </>
       ) : (
@@ -657,6 +707,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
       chat.historyDetailStates,
       chatClosed,
       correctionIds,
+      deliveredById,
       describeAttachments,
       diagramSetup,
       demos,
@@ -1076,6 +1127,7 @@ const AgentAnswer = memo(function AgentAnswer({
   describeImages,
   describeFiles,
   message,
+  partRange,
   voiceAnswer,
   steered,
   expanded,
@@ -1119,6 +1171,11 @@ const AgentAnswer = memo(function AgentAnswer({
   /** Вид вложений (плагин `attachments`): картинки-файлы в ответе агента (импорт) — видом `GeneratedImages`. */
   describeFiles: ((message: AgentChatMessage) => MessageAttachmentsView | undefined) | undefined;
   message: AgentChatMessage;
+  /**
+   * Только эти части ответа `[от, до)`: ответ разделён доставленными поправками. Номера частей прежние — раскрытие,
+   * сведения истории и счёт размышлений не сдвигаются.
+   */
+  partRange?: readonly [number, number];
   /** Ответ голосового хода: теги голоса слышны, но на экране и в копии их нет. */
   voiceAnswer: boolean;
   /** Агент закончил ответ, чтобы взять поправку: пустой — не «модель не дала ответа». */
@@ -1179,6 +1236,10 @@ const AgentAnswer = memo(function AgentAnswer({
   const fileViews = answerFileViews(message, describeFiles, Boolean(skin.GeneratedImages));
 
   message.parts.forEach((part, index) => {
+    if (partRange && (index < partRange[0] || index >= partRange[1])) {
+      if (part.type === "reasoning" && extensions.reasoningVisible !== false) reasoningIndex++;
+      return;
+    }
     const key = `${message.id}-${index}`;
     if (part.type === "file") {
       const file = fileViews.get(index);
@@ -1337,9 +1398,12 @@ const AgentAnswer = memo(function AgentAnswer({
       );
 
 
-  const text = messageText(message, { voiceAnswer });
+  // Кусок ответа между поправками (`partRange`): пустота и «начался ли» — по его частям, копия — всего ответа.
+  const piece = partRange ? { ...message, parts: message.parts.slice(partRange[0], partRange[1]) } : message;
+  const text = messageText(piece, { voiceAnswer });
+  const wholeText = piece === message ? text : messageText(message, { voiceAnswer });
   // Цепочка для человека — один ответ: «Копировать» и свои кнопки приложения — у последней части, текст — всей цепочки.
-  const chainText = copyPrefix ? [copyPrefix, text].filter((part) => part.trim().length > 0).join("\n\n") : text;
+  const chainText = copyPrefix ? [copyPrefix, wholeText].filter((part) => part.trim().length > 0).join("\n\n") : wholeText;
   const actionViews = status === "streaming" || continued ? undefined : messageActionViews(actions, { message, status, last: last ?? false }, (action) => ({
     busy: runningActionIds?.includes(action.id) ?? false,
     onRun: () => onRunAction?.(action, message, chainText),
@@ -1358,7 +1422,7 @@ const AgentAnswer = memo(function AgentAnswer({
   // Показать нечего — не показывать совсем.
   if (closedForCorrection && !hasBody && !notice && !branchSwitcher && !marked) return null;
   const timedOut = status === "stopped" && closedByTurnTimeout(message);
-  const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(message, text), status, timedOut, labels });
+  const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(piece === message ? message : { ...message, parts: message.parts.filter((part) => part.type !== DELIVERED_CORRECTION_PART_TYPE) }, wholeText), status, timedOut, labels });
   const answerProvider = extensions.modelNames?.find((provider) => provider.id === message.metadata?.providerId);
   const answerModel = answerProvider?.models.find((model) => model.id === message.metadata?.modelId);
   return (

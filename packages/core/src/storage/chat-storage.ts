@@ -217,9 +217,10 @@ export interface ChatStorage {
    */
   updateAwaitingMessage(messageId: string, patch: AwaitingMessagePatch): Promise<void>;
   /**
-   * Новые части готового (`complete`) сообщения, если в базе сейчас ровно `expectedParts` (порядок ключей не важен):
-   * сравнение и запись — одним шагом. Остальные поля сообщения и чата (в том числе `updatedAt`) не меняются. Записано —
-   * `true`; сообщения нет, оно не готово или части уже другие — `false`, ничего не записано. Нужен `replaceGreeting`.
+   * Новые части готового (не `streaming`: законченного штатно, остановленного, оборванного) сообщения, если в базе
+   * сейчас ровно `expectedParts` (порядок ключей не важен): сравнение и запись — одним шагом. Остальные поля сообщения и
+   * чата (в том числе `updatedAt`) не меняются. Записано — `true`; сообщения нет, оно ещё идёт или части уже другие —
+   * `false`, ничего не записано. Нужен `replaceGreeting` и отметке поправки, доставленной после конца хода.
    */
   replaceFinishedMessageParts?(messageId: string, replace: { expectedParts: StoredMessage["parts"]; parts: StoredMessage["parts"] }): Promise<boolean>;
   /** Все ответы в состоянии 'streaming'. */

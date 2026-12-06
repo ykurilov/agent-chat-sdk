@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { answerBegan, closedByTurnTimeout } from "./answer-began";
 import { messageText } from "./chat-types";
-import { isCorrection } from "./steering/corrections";
+import { isCorrection, withoutDeliveredCorrections } from "./steering/corrections";
 import { voiceAnswerIds } from "./voice-turn";
 import { withoutMarkdown } from "./without-markdown";
 import type { AgentChatMessage } from "./chat-types";
@@ -54,7 +54,7 @@ function announcementFor(messages: AgentChatMessage[], labels: ResolvedChatLabel
   const spoken = withoutMarkdown(spokenAnswer ? spokenAnswer(text) : text);
   if (spoken.trim().length > 0) return spoken;
   // Законченный без текста и закрытый ради поправки: продолжение — следующий ответ, итога ещё нет.
-  const last = messages.at(-1);
+  const last = withoutDeliveredCorrections(messages).at(-1);
   return last && isCorrection(last) ? "" : labels.answerEmpty;
 }
 

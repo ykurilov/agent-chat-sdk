@@ -195,7 +195,7 @@ export function fakeChatServer(
     taskCancel: { status: 200, body: { ok: true } as unknown },
     taskApproval: { status: 200, body: { ok: true } as unknown },
     /** Что отвечает `POST …/steer`: по умолчанию 202 `{ status: "queued" }` с id присланного сообщения. */
-    steer: { status: 202, result: "queued" as "queued" | "started" },
+    steer: { status: 202, result: "queued" as "queued" | "started" | "delivered" },
     /** Поправки, ждущие ответ, в истории (`pendingMessages`); пусто — поля нет. */
     pendingMessages: [] as HistoryMessage[],
     /** Заявка сервера на фоновые задачи в истории (`backgroundTasks`); `undefined` — сервер до этой заявки, поля нет. */

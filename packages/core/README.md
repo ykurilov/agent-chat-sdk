@@ -66,7 +66,13 @@ import type { ChatStorage } from "@ykurilov/agent-chat-core";
   Настоящие хранилища — пакеты `@ykurilov/agent-chat-storage-sqlite` и `@ykurilov/agent-chat-storage-postgres`.
 - Ветки ответов: `ChatStorage` дописывает выбор варианта (`insertBranchSelection`, `listBranchSelections`); `createChatService` умеет
   `selectBranch`, `regenerate`, `editMessage`, `getBranchForks`. Сообщения, сжатие и поиск работают по текущей ветке (`loadCurrentBranch`).
-- Поправка на лету: `service.steer(userId, chatId, message, { page? })` → `{ status: "queued" | "started", messageId }`. Сообщение пишется сразу
+- Поправка во внешний ход: опция `deliverCorrection({ ownerId, userId, chatId, chat, answerId, messageId, text, content, abortSignal })`
+  → `true`, если приложение передало поправку в идущий ход само (долгий шаг внешнего агента). Тогда в ответе отметка
+  `DELIVERED_CORRECTION_PART_TYPE` (`deliveredCorrectionIdsOf` — id доставленных), `steer` → `delivered`, нового хода нет,
+  в истории модели поправка стоит внутри ответа на месте доставки. `false`, ошибка, срок `DELIVER_CORRECTION_TIMEOUT_MS` —
+  как раньше. «Да» после конца ответа — отметка дописывается в сохранённый ответ (`replaceFinishedMessageParts`). Доставка
+  «хотя бы раз» (падение сервера между доставкой и отметкой даст повтор); учитывайте `abortSignal`. Подробно — [getting-started](../../docs/getting-started.md#поправка-на-лету).
+- Поправка на лету: `service.steer(userId, chatId, message, { page? })` → `{ status: "queued" | "started" | "delivered", messageId }`. Сообщение пишется сразу
   (отметка `data-agent-steer`, модели не уходит), агент берёт его на ближайшей границе шага: ответ закрывается, ход продолжается новым
   ответом на поправки (поток — `subscribe`). Поправки подряд уходят модели одним сообщением человека. Хода нет — обычный ход (`started`);
   ход на другой копии — `ChatBusyError`. Проверки — как у `sendMessage`. Ждущие поправки — `pendingMessages` в истории; `isCorrection`,

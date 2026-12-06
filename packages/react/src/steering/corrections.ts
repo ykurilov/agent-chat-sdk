@@ -10,6 +10,38 @@ export function correctionMessage(id: string, text: string, files: readonly File
   return { id, role: "user", parts } as AgentChatMessage;
 }
 
+/**
+ * Отметка в частях ответа: приложение доставило поправку во внешний ход, пока он шёл (core: steering/turn-steering.ts).
+ * В данных — id поправки и копия её текста и файлов.
+ */
+export const DELIVERED_CORRECTION_PART_TYPE = "data-agent-steer-delivered";
+
+/** Доставленная поправка в ответе: номер части-отметки и сама поправка (из ленты или из копии в отметке). */
+export interface DeliveredCorrectionMark {
+  index: number;
+  messageId: string;
+  parts: AgentChatMessage["parts"];
+}
+
+export function deliveredMarksOf(message: Pick<AgentChatMessage, "role" | "parts">): DeliveredCorrectionMark[] {
+  if (message.role !== "assistant") return [];
+  return message.parts.flatMap((part, index) => {
+    if (part.type !== DELIVERED_CORRECTION_PART_TYPE) return [];
+    const data = (part as { data?: { messageId?: unknown; parts?: unknown } }).data;
+    return typeof data?.messageId === "string" ? [{ index, messageId: data.messageId, parts: Array.isArray(data.parts) ? (data.parts as AgentChatMessage["parts"]) : [] }] : [];
+  });
+}
+
+export function deliveredCorrectionIdsOf(messages: readonly Pick<AgentChatMessage, "role" | "parts">[]): Set<string> {
+  return new Set(messages.flatMap((message) => deliveredMarksOf(message).map((mark) => mark.messageId)));
+}
+
+/** Лента без доставленных поправок: их рисует ответ на месте доставки. Доставленных нет — тот же массив. */
+export function withoutDeliveredCorrections<M extends Pick<AgentChatMessage, "id" | "role" | "parts">>(messages: readonly M[]): readonly M[] {
+  const delivered = deliveredCorrectionIdsOf(messages);
+  return delivered.size === 0 ? messages : messages.filter((message) => !delivered.has(message.id));
+}
+
 export function isCorrection(message: Pick<AgentChatMessage, "role" | "parts">): boolean {
   return message.role === "user" && message.parts.some((part) => part.type === STEER_PART_TYPE);
 }

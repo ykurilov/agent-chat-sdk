@@ -404,7 +404,7 @@ export function createTransientChatStorage(snapshot?: InMemoryChatSnapshot): Tra
 
     async replaceFinishedMessageParts(messageId, { expectedParts, parts }) {
       const message = messages.get(messageId);
-      if (!message || message.status !== "complete" || !sameMessageParts(message.parts, expectedParts)) return false;
+      if (!message || message.status === "streaming" || !sameMessageParts(message.parts, expectedParts)) return false;
       messages.set(messageId, { ...message, parts: structuredClone(parts) });
       return true;
     },

@@ -68,6 +68,9 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   «Агент учтёт на следующем шаге» (`steeringPending` в словаре) и уходит на `POST …/steer`. `steering={false}` — выключить. У `useAgentChat` — опция
   `steering: true` (по умолчанию выключено), `canSteer` и `corrections` (ждущие поправки, рисовать после `messages`); `submit()` во время ответа шлёт
   поправку. Скину — `ChatSkin.steering`, `Composer.canSteer` и `UserMessage.pending` (договор v21, [docs/skin-v21.md](../../docs/skin-v21.md)).
+  Поправку, которую сервер доставил в идущий ход (`deliverCorrection`, отметка в ответе), лента рисует внутри ответа на месте
+  доставки, без пометки: ответ до неё, поправка, ответ после — тем же скином, договор не меняется. В `corrections` своей ленты
+  она остаётся до конца хода; отличить — по отметке `data-agent-steer-delivered` в частях ответа.
 - Ответ без текста — не пустая карточка (договор v34, [docs/skin-v34.md](../../docs/skin-v34.md)): закрытый ради поправки показывает только шаги
   или не рисуется совсем, остановленный и оборванный до первого слова — строкой `answerStoppedEmpty` / `answerInterruptedEmpty`. Скину —
   `AgentMessage.emptyText`; скин до v34 работает по `empty`, как раньше.

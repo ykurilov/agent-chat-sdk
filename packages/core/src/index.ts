@@ -274,8 +274,12 @@ export type {
   SendBurstOptions,
   BurstMessageResult,
   SteerResult,
+  LiveCorrection,
+  DeliverCorrectionHandler,
 } from "./chat-service";
-export { STEER_PART_TYPE, continuedAnswerIdsOf, isCorrection } from "./steering/turn-steering";
+export { DELIVERED_CORRECTION_PART_TYPE, STEER_PART_TYPE, continuedAnswerIdsOf, deliveredCorrectionIdsOf, isCorrection } from "./steering/turn-steering";
+export type { DeliveredCorrectionData } from "./steering/turn-steering";
+export { DELIVER_CORRECTION_TIMEOUT_MS } from "./steering/live-corrections";
 export { BURST_HOLD_MS, BURST_PART_TYPE, BURST_SWEEP_LIMIT, DEFAULT_BURST_QUIET_MS, isBurstMessage } from "./bursts/message-bursts";
 export { GREETING_LEAD } from "./agent-run/greeting-lead";
 export { GREETING_MAX_LENGTH, IMPORT_MAX_IMAGE_BYTES, IMPORT_MAX_IMAGES, IMPORT_MAX_MESSAGES, SUBJECT_DATA_MAX_BYTES, SUBJECT_KEY_MAX_LENGTH } from "./subject-chats/subject-chats";

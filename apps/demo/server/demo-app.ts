@@ -3,6 +3,7 @@ import { slowUploads } from "./slow-upload";
 import { ChatNotFoundError, extendCatalog, standardCatalog } from "@ykurilov/agent-chat-core";
 import type { AppEvent, ChatStorage, ModelCatalog, SpendingLimits, TurnResult } from "@ykurilov/agent-chat-core";
 import { createChatServer } from "@ykurilov/agent-chat-server";
+import { deliverToExternalAgent } from "./mock-external-agent";
 import type { ChatHandlerOptions } from "@ykurilov/agent-chat-server";
 import { mountChat } from "@ykurilov/agent-chat-server/hono";
 import { createSqliteChatStorage } from "@ykurilov/agent-chat-storage-sqlite";
@@ -327,6 +328,8 @@ export async function createDemoApp(options: DemoAppOptions) {
     storage,
     resolveUser,
     beforeTurn: demoBeforeTurn,
+    // Внешний агент с долгим ходом: поправка уходит прямо в идущий ход (mock-external-agent.ts).
+    deliverCorrection: deliverToExternalAgent,
     defaultChoice: demoDefaultChoice,
     catalog,
     // Заголовки раздумий вместо «Думал N сек» — у Бориса: пересказ DeepSeek 4.1 Flash без раздумий (в `mock` — заглушка).

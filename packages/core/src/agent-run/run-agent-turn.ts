@@ -119,6 +119,7 @@ import type { AgentViewer, AgentViewerSource } from "./agent-viewer";
 import { createEndTurnRequests, END_TURN_PART_TYPE, endTurnModel } from "./end-turn";
 import type { EndTurnRequests } from "./end-turn";
 import type { AppStateAccess, AppStateValues, AppStateWriter } from "../app-state/app-state";
+import type { LiveCorrectionMarks } from "../steering/live-corrections";
 
 const DEFAULT_MAX_STEPS = 20;
 const DEFAULT_TOOL_RESULT_LIMIT = resolveToolResultLimit(undefined);
@@ -426,6 +427,11 @@ export interface AgentTurnInput {
    */
   correctionsWaiting?: () => boolean;
   /**
+   * Поправки, доставленные приложением прямо в идущий ход (`deliverCorrection`): отметки места в частях ответа. Перед
+   * итогом ход дожидается идущих доставок. Нет — отметок не бывает.
+   */
+  liveCorrections?: LiveCorrectionMarks;
+  /**
    * Ход упёрся в окно модели (FR-012): сжать историю чата до вопроса и отдать её для ответа. `null` — сжимать нечего
    * или не вышло. Идущее сжатие чата дожидается; «Стоп» обрывает ожидание ошибкой отмены. Нет — переполнение сразу
    * ошибка хода.
@@ -627,6 +633,8 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     const emit = (chunk: UIMessageChunk): void => {
       for (const passed of seam.pass(chunk)) emitNow(passed);
     };
+    // Отметка доставленной поправки — часть ответа: пишется и идёт клиенту на месте доставки.
+    input.liveCorrections?.open((part) => emit(part as UIMessageChunk));
     const dataChanges = createDataChangeNotifier({ emit: emitToClient, logError, chatId: input.chatId });
     // События приложения от инструментов — части ответа: пишутся и идут клиенту.
     const appEvents = createAppEventEmitter({ emit, logError, chatId: input.chatId });
@@ -1103,6 +1111,8 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         saver.observe({ type: END_TURN_PART_TYPE, data: true });
       }
     }
+    // Доставка поправки, начатая до конца ответа модели, ставит отметку в этот же ответ: новый ход по ней не нужен.
+    await input.liveCorrections?.settle();
     for (const chunk of [...errors, ...terminal]) saver.observe(chunk);
     dataChanges.close();
     appEvents.close();

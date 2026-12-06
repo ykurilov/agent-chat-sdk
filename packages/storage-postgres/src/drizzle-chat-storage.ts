@@ -490,7 +490,7 @@ export function createDrizzleChatStorage(db: ChatDatabase): ChatStorage {
       // Строка заперта до конца транзакции: другая копия сервера не запишет между сравнением частей и записью.
       return db.transaction(async (tx) => {
         const [existing] = await tx.select({ status: messages.status, parts: messages.parts }).from(messages).where(eq(messages.id, messageId)).for("update");
-        if (!existing || existing.status !== "complete" || !sameMessageParts(existing.parts, expectedParts)) return false;
+        if (!existing || existing.status === "streaming" || !sameMessageParts(existing.parts, expectedParts)) return false;
         await tx.update(messages).set({ parts }).where(eq(messages.id, messageId));
         return true;
       });

@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-storage-sqlite
 
+## 0.121.0
+
+### Minor Changes
+
+- e570608: Живая доставка поправок во внешний ход (deliverCorrection).
+
+### Patch Changes
+
+- Updated dependencies [e570608]
+  - @ykurilov/agent-chat-core@0.121.0
+
 ## 0.120.0
 
 ### Patch Changes

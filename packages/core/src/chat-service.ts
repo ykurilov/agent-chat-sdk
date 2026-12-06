@@ -1,5 +1,5 @@
 import { registerTransientCheckpoint, registerTransientHistory } from "./transient-chat";
-import type { ToolSet, UIMessageChunk } from "ai";
+import type { ToolSet, UIMessageChunk, UserModelMessage } from "ai";
 import { AttachmentRejectedError } from "./attachments/message-attachments";
 import type { IncomingFilePart, MessageAttachments, StoredFilePart } from "./attachments/message-attachments";
 import { isVoiceMessage, soundsOfMessage, voiceModePart } from "./agent-run/mode-notes";
@@ -110,6 +110,7 @@ import type {
   UsageSum,
 } from "./conversation/types";
 import { cachePriceWarnings, findModel, modelAcceptsImages } from "./models/model-catalog";
+import type { ModelProfile } from "./models/model-catalog";
 import type { ModelCatalog } from "./models/model-catalog";
 import {
   InvalidModelChoiceError,
@@ -126,7 +127,9 @@ import { ChatBusyError, createRunningAnswerRegistry } from "./running-answers/ru
 import { BURST_BUSY_RETRY_MS, BURST_HOLD_MS, BURST_HOLD_RENEW_MS, BURST_PART_TYPE, BURST_PENDING_GRACE_MS, BURST_SWEEP_LIMIT, burstPart, burstText, burstToAnswer, burstVerdict, createBurstWaits, isBurstMessage, isBurstPending, resolveQuietMs } from "./bursts/message-bursts";
 import { createChatTurnLeases } from "./chat-turn-lease";
 import { guardedTurnStorage } from "./chat-turn-storage";
-import { continuedAnswerIdsOf, createTurnSteering, isCorrection, steerPart } from "./steering/turn-steering";
+import { continuedAnswerIdsOf, createTurnSteering, deliveredCorrectionIdsOf, isCorrection, steerPart } from "./steering/turn-steering";
+import { correctionContent, createLiveCorrections } from "./steering/live-corrections";
+import type { LiveCorrections } from "./steering/live-corrections";
 import type { SteeringTurn } from "./steering/turn-steering";
 import type { RunningAnswerRegistry } from "./running-answers/running-answer-registry";
 import { createLiveTurns, STOPPED_TURNS_WAIT_MS, turnStopReasonOf } from "./running-answers/live-turns";
@@ -508,6 +511,15 @@ export interface ChatServiceOptions {
    */
   beforeTurn?: BeforeTurnHandler;
   /**
+   * Поправка во время хода (`steer`) — сразу во внешний ход: SDK зовёт функцию, пока ответ идёт, по порядку поправок.
+   * Вернула `true` — поправка доставлена: сообщение человека в ветке, в ответе отметка места (`data-agent-steer-delivered`),
+   * после ответа нового хода по ней нет, в истории модели она стоит внутри ответа на месте доставки. `false`, бросок,
+   * срок 15 с — прежнее поведение: поправка ждёт границы шага и уходит новым ходом. После первой недоставленной
+   * остальные поправки хода функции не предлагаются: агент получил бы их не по порядку. Ответ модели кончился, пока
+   * функция думала, — ход ждёт её итога. Не задана — как раньше.
+   */
+  deliverCorrection?: DeliverCorrectionHandler;
+  /**
    * Ход не начался, хотя `beforeTurn` его пропустил: занят чат (`busy`), предел ходов (`too_many_turns`), лимит расходов
    * (`spending_limit`), повтор id сообщения (`duplicate_message`), неверный запрос (`invalid`), чат закрыли, пока ход
    * запускался (`chat_closed`), хода и не будет
@@ -731,12 +743,45 @@ export interface ChatHistory {
   externalContent?: true;
 }
 
-/** Итог поправки: `queued` — ждёт границы шага идущего хода; `started` — хода не было, начат обычный ход. */
+/**
+ * Итог поправки: `queued` — ждёт границы шага идущего хода; `delivered` — приложение передало её прямо в идущий ход
+ * (`deliverCorrection`), нового хода по ней не будет; `started` — хода не было, начат обычный ход.
+ */
 export interface SteerResult {
   /** `held` — `beforeTurn` сказал «записать и промолчать»: сообщение записано, хода нет. */
-  status: "queued" | "started" | "held";
+  status: "queued" | "delivered" | "started" | "held";
   messageId: string;
 }
+
+/** Поправка человека к идущему ходу — для `ChatServiceOptions.deliverCorrection`. */
+export interface LiveCorrection {
+  /** Владелец чата. */
+  ownerId: string;
+  /** Кто написал поправку (в группе — не всегда владелец). */
+  userId: string;
+  chatId: string;
+  /** Чат на начало хода. */
+  chat: Chat;
+  /** Идущий ответ, в который просится поправка. */
+  answerId: string;
+  /** Id сообщения поправки: оно уже записано в ветку чата. */
+  messageId: string;
+  /** Текст поправки (может быть пустым, если есть файлы). */
+  text: string;
+  /**
+   * Поправка так, как её получила бы модель хода (`UserModelMessage.content` из `ai`): текст и файлы, пропущенные через
+   * вложения приложения (картинки — байтами, документы — текстом). Без пакета вложений — только текст.
+   */
+  content: Exclude<UserModelMessage["content"], string>;
+  /** Отмена: «Стоп» хода или срок доставки (15 с). После отмены вернуть `false` или бросить. */
+  abortSignal: AbortSignal;
+}
+
+/**
+ * Передать поправку прямо в идущий ход внешнего агента. `true` — доставлена: сообщение остаётся в ветке, в ответе
+ * отметка места, нового хода по ней нет. `false`, бросок или срок — поправка ждёт по-старому и уходит новым ходом.
+ */
+export type DeliverCorrectionHandler = (correction: LiveCorrection) => boolean | Promise<boolean>;
 
 /** Развилки текущей ветки без сообщений: лёгкий ответ, когда сообщения уже на экране. */
 export type ChatBranchForks = Pick<ChatHistory, "forks">;
@@ -1562,7 +1607,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   /** Ответы ходов этой копии: проверка брошенных их не трогает, даже если база не принимала знаки жизни. */
   const liveAnswerIds = new Set<string>();
   /** Поправки человека к идущим ходам этой копии (`steer`). */
-  const steering = createTurnSteering<TurnRequestContext>();
+  const steering = createTurnSteering<TurnRequestContext, string>();
   /** Передачи хода новому ответу на поправки, по чатам: чат занят, `subscribe` ждёт новый ход. */
   const handOffs = new Map<string, Promise<void>>();
   /** Приём поправок этой копии по чату и id: повтор, пришедший до итога, получает тот же итог. */
@@ -2596,10 +2641,22 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     let started: { finished: Promise<void> };
     // Приём поправок открывается, когда ход уже в реестре: отказ реестра не трогает приём идущего хода.
     let steeringTurn: SteeringTurn<TurnRequestContext> | undefined;
+    // Поправки прямо во внешний ход: приложение их доставляет, ход ставит отметки места.
+    let turnSignal: AbortSignal | undefined;
+    const live: LiveCorrections | undefined =
+      options.deliverCorrection &&
+      createLiveCorrections({
+        turnSignal: () => turnSignal,
+        logError,
+        chatId,
+        // Доставлена после конца ответа: отметка — в сохранённый ответ, когда ход его допишет.
+        markLate: (part) => void started.finished.then(() => appendDeliveredMark(answerId, part)),
+      });
     try {
       started = registry.start(chatId, answerId, (stopSignal) => {
         // «Стоп» человека — через реестр; срок хода и остановка службы — через свой сигнал хода.
         const abortSignal = AbortSignal.any([stopSignal, liveTurn.signal]);
+        turnSignal = abortSignal;
         return runAgentTurn({
           storage: turnStorage(chatId),
           ...(leaseSignal && {leaseSignal}),
@@ -2741,6 +2798,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           onAnswerWritten: liveTurn.answerWritten,
           newAttemptAllowed: liveTurn.newAttemptAllowed,
           correctionsWaiting: () => steeringTurn?.waiting() === true,
+          ...(live && { liveCorrections: live.marks }),
           // Закрытие из инструмента — запись `$closed` в ответе; здесь только копия для списка и событие.
           closeChat: (closure: ChatClosure) => writeClosureCopy(chat.ownerId, chatId, closure),
           ...(storage.setChatClosed && { recordChatClosure: (closure: ChatClosure) => storage.setChatClosed!(chatId, closure) }),
@@ -2763,7 +2821,31 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     // не оставляет и не затирает основу чужого идущего хода.
     if (resumeMessage && registry.runningMessageId(chatId) === answerId) resumeBases.set(chatId, { message: resumeMessage, streamed: launch.replay === true });
     const { finished } = started;
-    steeringTurn = steering.begin(chatId, answerId);
+    const deliverCorrection = options.deliverCorrection;
+    steeringTurn = steering.begin(
+      chatId,
+      answerId,
+      live && deliverCorrection
+        ? (correction, author) => {
+            const shown = toAgentChatMessage(correction);
+            return live.deliver(shown, async (abortSignal) => {
+              const found = findModelSafely(model.modelId, model.providerId);
+              const content = await correctionContent({ message: shown, chatId, attachments: options.attachments, model: found });
+              return deliverCorrection({
+                ownerId: chat.ownerId,
+                userId: author ?? chat.ownerId,
+                chatId,
+                chat: structuredClone(chat),
+                answerId,
+                messageId: correction.id,
+                text: plainTextOf(correction),
+                content,
+                abortSignal,
+              });
+            });
+          }
+        : undefined,
+    );
     if (stopsWhileStarting.delete(chatId)) registry.abort(chatId);
     // «Стоп» запроса этого хода: пришедший раньше — сразу, с другой копии — на сверке с хранилищем.
     const turnRequestId = launch.page?.turnRequestId;
@@ -2788,6 +2870,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     void finished.then(() => {
       endStopWatch?.();
       steeringTurn?.close();
+      live?.close();
       liveTurn.end();
       // Очередь чата уходит, когда в ней никого: и вызовов хода, не слушающих отмену, и вызовов следующего хода.
       void toolQueue.whenIdle().then(() => {
@@ -2814,7 +2897,10 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     const chatId = chat.id;
     const saved = await storage.getMessage(message.id);
     if (saved?.chatId === chatId && saved.role === "user") {
-      if (isCorrection(saved)) return { status: "queued", messageId: saved.id };
+      if (isCorrection(saved)) {
+        const delivered = steering.deliveredIn(chatId, saved.id) || deliveredCorrectionIdsOf((await currentBranch(chatId)).map(toAgentChatMessage)).has(saved.id);
+        return { status: delivered ? "delivered" : "queued", messageId: saved.id };
+      }
       // Начала ход сама: он идёт или уже ответил. Записана, а ход не начался, — приём доводит `sendingTurn`, как у повтора отправки.
       if (registry.isRunning(chatId) || (await currentBranch(chatId)).at(-1)?.id !== saved.id) return { status: "started", messageId: saved.id };
     }
@@ -2827,7 +2913,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           // Решение приложения («промолчать», готовый текст) — не поправка к идущему ходу: ждёт его конца.
           if (pass.kind === "turn" && steering.isOpen(chatId)) {
             const queued = await queueCorrection(userId, chatId, message, text, files, steerOptions?.page);
-            if (queued) return { status: "queued", messageId: queued.id };
+            if (queued) return { status: steering.deliveredIn(chatId, queued.id) ? "delivered" : "queued", messageId: queued.id };
             continue;
           }
           // Ход запускается, передаётся новому ответу или дописывает конец: поправка ждёт и пробует снова.
@@ -3284,13 +3370,42 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           await writes.insertMessage(correction);
           filesStored(userId, chatId, correction.id, fileParts);
           return correction;
-        }, page);
+        }, page, userId);
         if (!queued) throw new SteeringClosed();
         return queued;
       });
     } catch (error) {
       if (error instanceof SteeringClosed) return null;
       throw error;
+    }
+  }
+
+  /** Модель хода для вида поправки (`correctionContent`); нет в каталоге — `undefined`. */
+  /**
+   * Отметка поправки, доставленной после конца ответа, — в конец сохранённого ответа (сравнение и запись одним шагом,
+   * несколько попыток). Не вышло — запись в журнал: поправка у агента, но экран и история покажут её после ответа.
+   */
+  async function appendDeliveredMark(answerId: string, part: StoredMessage["parts"][number]): Promise<void> {
+    const failed = (reason: string, error?: unknown) => logError(`Отметка доставленной поправки не записана в ответ ${answerId}: ${reason}`, error);
+    if (!storage.replaceFinishedMessageParts) return failed("хранилище не умеет replaceFinishedMessageParts");
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const answer = await storage.getMessage(answerId);
+        if (!answer) return failed("ответа нет");
+        if (await storage.replaceFinishedMessageParts(answerId, { expectedParts: answer.parts, parts: [...answer.parts, part] })) return;
+      }
+      failed("части ответа меняются");
+    } catch (error) {
+      failed(error instanceof Error ? error.message : String(error), error);
+    }
+  }
+
+  function findModelSafely(modelId: string, providerId: string): { profile: ModelProfile; providerId: string } | undefined {
+    try {
+      const found = findModel(options.catalog, modelId, providerId);
+      return { profile: found.profile, providerId: found.provider.id };
+    } catch {
+      return undefined;
     }
   }
 

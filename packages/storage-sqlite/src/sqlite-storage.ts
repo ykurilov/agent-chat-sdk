@@ -561,7 +561,7 @@ export function createSqliteChatStorage(options: { filePath: string }): SqliteCh
       return db.transaction(
         (tx) => {
           const existing = tx.select({ status: messages.status, parts: messages.parts }).from(messages).where(eq(messages.id, messageId)).get();
-          if (!existing || existing.status !== "complete" || !sameMessageParts(existing.parts, expectedParts)) return false;
+          if (!existing || existing.status === "streaming" || !sameMessageParts(existing.parts, expectedParts)) return false;
           tx.update(messages).set({ parts }).where(eq(messages.id, messageId)).run();
           return true;
         },

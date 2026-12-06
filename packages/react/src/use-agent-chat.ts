@@ -39,7 +39,7 @@ import { withoutResetMessages } from "./step-reset";
 import { APP_STATE_PART_TYPE, chatStateOfEvent, foldChatState, publishChatState, sameChatState } from "./chat-state/chat-state";
 import { AGENT_NOTICE_PART_TYPE } from "./notices/agent-notices";
 import type { ChatStateValues } from "./chat-state/chat-state";
-import { correctionMessage, correctionsAfterHistory, outgoingCorrection } from "./steering/corrections";
+import { correctionMessage, correctionsAfterHistory, deliveredCorrectionIdsOf, outgoingCorrection } from "./steering/corrections";
 import { ownedBy } from "./chat-lifetime";
 import type { ChatOwned } from "./chat-lifetime";
 
@@ -921,6 +921,14 @@ export function useAgentChat({
       const messages = withoutResetMessages(received);
       // Ход после ответа на виджет кончился: отвеченный вызов больше не «в пути» (widgets/widget-messages.ts).
       if (withWidgetAnswersSettled(messages) !== messages) setMessages((current) => withWidgetAnswersSettled(current));
+      // Поправки, доставленные в этот ход, уже учтены: в ленте они встают после ответа, как на сервере, и нового хода не ждут.
+      const delivered = deliveredCorrectionIdsOf(messages);
+      const deliveredOwn = correctionsRef.current.filter((correction) => delivered.has(correction.id));
+      if (deliveredOwn.length > 0) {
+        correctionsRef.current = correctionsRef.current.filter((correction) => !delivered.has(correction.id));
+        setCorrections((current) => current.filter((correction) => !delivered.has(correction.id)));
+        setMessages((current) => [...current, ...deliveredOwn.filter((correction) => !current.some((message) => message.id === correction.id))]);
+      }
       // Агент взял поправки (или «Стоп» оставил их ждать, или поправка сама начала ход после отказа): ход по ним идёт
       // на сервере, вкладка подключается к нему.
       const handOffToCorrections = () => {
