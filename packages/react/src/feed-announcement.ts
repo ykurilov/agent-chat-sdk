@@ -1,8 +1,10 @@
+import { isToolUIPart } from "ai";
 import { useState } from "react";
 import { answerBegan, closedByTurnTimeout } from "./answer-began";
 import { messageText } from "./chat-types";
 import { isCorrection, withoutDeliveredCorrections } from "./steering/corrections";
 import { voiceAnswerIds } from "./voice-turn";
+import { widgetCallOf } from "./widgets/widget-view";
 import { withoutMarkdown } from "./without-markdown";
 import type { AgentChatMessage } from "./chat-types";
 import { customErrorText, useChatLabels } from "./labels";
@@ -55,8 +57,20 @@ function announcementFor(messages: AgentChatMessage[], labels: ResolvedChatLabel
   if (spoken.trim().length > 0) return spoken;
   // Законченный без текста и закрытый ради поправки: продолжение — следующий ответ, итога ещё нет.
   const last = withoutDeliveredCorrections(messages).at(-1);
-  return last && isCorrection(last) ? "" : labels.answerEmpty;
+  // Ответ — вопрос виджетом (в том числе закрытый сообщением человека): модель ответила, «не дала ответа» — неправда.
+  return (last && isCorrection(last)) || askedByWidget(answer) ? "" : labels.answerEmpty;
 }
+
+/** В ответе есть вопрос агента виджетом (свои виджеты страницы здесь не известны — только стандартные и закрытые сообщением). */
+function askedByWidget(answer: AgentChatMessage): boolean {
+  return answer.parts.some((part) => {
+    if (!isToolUIPart(part)) return false;
+    const call = widgetCallOf(part, { awaitingHere: false, customNames: NO_CUSTOM_WIDGETS });
+    return call !== null && call !== "hidden";
+  });
+}
+
+const NO_CUSTOM_WIDGETS: ReadonlySet<string> = new Set();
 
 /** Ход остановился на вопросе агента (ждущий виджет): диктор слышит «Агент задал вопрос» и сам вопрос (FR-021). */
 function widgetQuestionOf(answer: AgentChatMessage, labels: ResolvedChatLabels): string | null {

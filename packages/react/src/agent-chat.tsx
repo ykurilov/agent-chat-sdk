@@ -1236,6 +1236,8 @@ const AgentAnswer = memo(function AgentAnswer({
   const step = (index: number, work: WorkStep, node: ReactNode, pending = false) =>
     void (simple ? entries.push({ kind: "step", key: partKey(message.id, index), step: work, ...(message.metadata?.historyDetails && { node }) }) : show(node, false, undefined, pending));
   const customNames = new Set(Object.keys(extensions.widgets ?? {}));
+  /** В ответе виден вопрос агента (виджет): ответ дан им, даже без текста. */
+  let asked = false;
   /** Номер следующей схемы в ответе: схемы всех текстовых частей ответа нумеруются подряд. */
   let nextDiagram = 0;
   const fileViews = answerFileViews(message, describeFiles, Boolean(skin.GeneratedImages));
@@ -1338,6 +1340,7 @@ const AgentAnswer = memo(function AgentAnswer({
       const call = widgetCallOf(part, { awaitingHere: awaitingHuman, customNames });
       if (call === "hidden") return;
       if (call) {
+        asked = true;
         const failure = widgetFailure?.id === call.toolCallId ? widgetFailureTextOf(widgetFailure, labels) : undefined;
         const Custom = extensions.widgets?.[call.name];
         show(
@@ -1427,7 +1430,7 @@ const AgentAnswer = memo(function AgentAnswer({
   // Показать нечего — не показывать совсем.
   if (closedForCorrection && !hasBody && !notice && !branchSwitcher && !marked) return null;
   const timedOut = status === "stopped" && closedByTurnTimeout(message);
-  const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(piece === message ? message : { ...message, parts: message.parts.filter((part) => part.type !== DELIVERED_CORRECTION_PART_TYPE) }, wholeText), status, timedOut, labels });
+  const emptyText = emptyTextOf({ closedForCorrection, textless, asked, began: answerBegan(piece === message ? message : { ...message, parts: message.parts.filter((part) => part.type !== DELIVERED_CORRECTION_PART_TYPE) }, wholeText), status, timedOut, labels });
   const fallbackMark = fallbackModelOf(message);
   const fallbackModel = fallbackMark && {
     ...(fallbackMark.modelId && { name: extensions.modelNamesById?.[fallbackMark.modelId] ?? fallbackMark.modelId }),
@@ -1468,14 +1471,15 @@ const AgentAnswer = memo(function AgentAnswer({
 /**
  * Строка вместо текста ответа (договор скина 34); `""` — без строки, `undefined` — у ответа есть текст. Ошибку объясняет
  * свой блок. Остановленный и оборванный: начался (`answerBegan`) — без строки, работа и отметка объясняют; до начала — что
- * случилось (закрыл срок хода — «модель не ответила вовремя», не «остановлен»). Закрытый ради поправки — без строки: продолжение ниже. Модель промолчала — «модель не дала ответа».
+ * случилось (закрыл срок хода — «модель не ответила вовремя», не «остановлен»). Закрытый ради поправки — без строки: продолжение ниже.
+ * Ответ — вопрос виджетом (`asked`), в том числе закрытый сообщением человека, — без строки: модель ответила. Модель промолчала — «модель не дала ответа».
  */
-function emptyTextOf({ closedForCorrection, textless, began, status, timedOut, labels }: { closedForCorrection: boolean; textless: boolean; began: boolean; status: AnswerStatus; timedOut: boolean; labels: ResolvedChatLabels }): string | undefined {
+function emptyTextOf({ closedForCorrection, textless, asked, began, status, timedOut, labels }: { closedForCorrection: boolean; textless: boolean; asked: boolean; began: boolean; status: AnswerStatus; timedOut: boolean; labels: ResolvedChatLabels }): string | undefined {
   if (!textless) return undefined;
   if (status === "error") return "";
   if (status === "stopped") return began ? "" : timedOut ? labels.answerTimedOutEmpty : labels.answerStoppedEmpty;
   if (status === "interrupted") return began ? "" : labels.answerInterruptedEmpty;
-  return closedForCorrection ? "" : labels.answerEmpty;
+  return closedForCorrection || asked ? "" : labels.answerEmpty;
 }
 
 /** Свои кнопки ответа для скина; ни одной видимой — `undefined`. */

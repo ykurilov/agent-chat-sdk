@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-server
 
+## 0.122.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.122.1
+
 ## 0.122.0
 
 ### Minor Changes

@@ -207,3 +207,12 @@ describe("текст для диктора: скин убирает то, что
     expect(spoken(answer('```result\n{"topic":"дроби"}\n```'), hideData)).toBe(russianLabels.answerEmpty);
   });
 });
+
+describe("useFeedAnnouncement: вопрос виджетом без текста", () => {
+  it("закрытый сообщением человека — без «модель не дала ответа»; пустой без виджета — с ней", () => {
+    const ask = { type: "tool-ask_choice", toolCallId: "w1", state: "output-available", input: { question: "Куда?", options: ["Море"] }, output: { "ответ": "сообщением" } };
+    const closed = { ...answer(""), parts: [ask] } as AgentChatMessage;
+    expect(finishedAnswer(closed)).toBe("");
+    expect(finishedAnswer(answer(""))).toBe(russianLabels.answerEmpty);
+  });
+});

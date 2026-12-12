@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.122.1
+
+### Patch Changes
+
+- bd65e00: Без ложной «Модель не дала ответа» под виджетом.
+
 ## 0.122.0
 
 ### Minor Changes

@@ -5,7 +5,7 @@ import type { ChatSkin } from "../src/skin-contract";
 import { russianLabels } from "../src/labels";
 import { fakeChatServer } from "./support/fake-chat-server";
 import { steeringStubSkin } from "./support/stub-skin";
-import { renderAgentChat, setupChatDom } from "./support/chat-dom";
+import { renderAgentChat, setupChatDom, submitQuestion } from "./support/chat-dom";
 
 setupChatDom();
 
@@ -221,6 +221,39 @@ describe("«Стоп», пока модель только рассуждает"
     await waitFor(() => expect(view.container.querySelector('[data-kind="agent"]')!.getAttribute("data-status")).toBe("stopped"));
     const answer = view.container.querySelector('[data-kind="agent"]')!;
     expect(answer.getAttribute("data-empty-text")).toBe(line);
+    expect(view.container.textContent).not.toContain(russianLabels.answerEmpty);
+  });
+});
+
+describe("вопрос виджетом, на который ответили сообщением", () => {
+  const ask = (output?: unknown) => ({
+    type: "tool-ask_choice",
+    toolCallId: "w1",
+    state: output === undefined ? "input-available" : "output-available",
+    input: { question: "Куда?", options: ["Море", "Горы"] },
+    ...(output !== undefined && { output }),
+  });
+
+  it("после перезагрузки: ответ с виджетом — не «модель не дала ответа»; пустой без виджета — по-прежнему", async () => {
+    const answers = await rendered([
+      question("u1", "Раз"),
+      { id: "a1", role: "assistant", parts: [...hidden, ask({ "ответ": "сообщением" })], metadata: meta("complete") },
+      question("u2", "последний вопрос"),
+      { id: "a2", role: "assistant", parts: hidden, metadata: meta("complete") },
+    ]);
+    expect(answers[0]!.getAttribute("data-empty-text")).toBe("");
+    expect(answers[1]!.getAttribute("data-empty-text")).toBe(russianLabels.answerEmpty);
+  });
+
+  it("сразу: человек пишет сообщение вместо ответа на виджет — подписи нет", async () => {
+    const server = fakeChatServer({ history: [question("u1", "Куда поедем?"), { id: "a1", role: "assistant", parts: [...hidden, ask()], metadata: meta("awaiting_approval") }] as never });
+    const view = renderAgentChat(server, { skin, answerDetails: true });
+    await screen.findByText("Куда поедем?");
+    submitQuestion("Давай в лес");
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const first = view.container.querySelector<HTMLElement>('[data-kind="agent"]')!;
+    expect(first.getAttribute("data-status")).not.toBe("awaiting_approval");
+    expect(first.getAttribute("data-empty-text") ?? "").toBe("");
     expect(view.container.textContent).not.toContain(russianLabels.answerEmpty);
   });
 });
