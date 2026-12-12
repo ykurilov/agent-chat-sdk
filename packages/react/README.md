@@ -88,6 +88,10 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   `agent.turnTimeoutMs`, — не «Стоп» человека. До первого слова — строка «Модель не ответила вовремя» (`emptyText`) и
   «Повторить»; посреди текста — `AgentMessage.timedOut` и отметка «Ответ оборван по времени». Причину ядро хранит в ответе
   (часть `data-turn-timeout`), поэтому она видна и после перезагрузки. Надписи — `answerTimedOutEmpty`, `answerTimedOut`.
+- Пометка запасной модели (договор v41, [docs/skin-v41.md](../../docs/skin-v41.md)): ход дописала запасная модель
+  (`agent.modelFallback` ядра) — `AgentMessage.fallbackModel` (`name` — имя по каталогу меню моделей или id; нет при
+  скрытых моделях; `reason` — только при `answerDetails`). Скину — тихая строка `labels.answeredByFallbackModel`
+  («Ответила запасная модель») с именем. Берётся из части `data-model-fallback`, поэтому видна и после перезагрузки.
 - Сбой `no_reply`: модель дважды подряд промолчала до первого куска. Надпись `errors.no_reply` («Модель не начала
   отвечать. Попробуйте ещё раз») необязательна в своём словаре — без неё берётся русская или английская по `locale`.
 - Компактная лента (договор v37, [docs/skin-v37.md](../../docs/skin-v37.md)): ответ после невидимого служебного сообщения

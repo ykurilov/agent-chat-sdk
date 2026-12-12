@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-server
 
+## 0.122.0
+
+### Minor Changes
+
+- 5764e7c: Запасная другая модель хода (modelFallback).
+
+### Patch Changes
+
+- Updated dependencies [5764e7c]
+  - @ykurilov/agent-chat-core@0.122.0
+
 ## 0.121.0
 
 ### Minor Changes

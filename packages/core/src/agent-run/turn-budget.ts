@@ -11,12 +11,13 @@ export type TurnBudget = ReturnType<typeof createTurnBudget>;
  */
 export function createTurnBudget(rules: TurnSpendingRules | undefined, input: { catalog: ModelCatalog; modelId: string; turnUsage: TurnUsage }) {
   let toolCalls = 0;
-  const profile = input.catalog.models.find((model) => model.id === input.modelId);
+  const profileOf = (modelId: string) => input.catalog.models.find((model) => model.id === modelId);
 
   function spentUsd(): number {
     let total = 0;
     for (const group of input.turnUsage.stepsByProvider()) {
-      const price = profile?.pricing?.[group.providerId];
+      // Шаги запасной модели — по её цене.
+      const price = profileOf(group.modelId ?? input.modelId)?.pricing?.[group.providerId];
       if (price) total += costOfSteps(group.steps.map((step) => ({ ...step, cacheWriteTokens: step.cacheWriteTokens ?? 0 })), price);
     }
     return total;

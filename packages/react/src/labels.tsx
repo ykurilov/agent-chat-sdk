@@ -302,6 +302,8 @@ export interface ChatLabels {
   answerTimedOutEmpty?: string;
   /** Отметка у ответа, оборванного сроком хода посреди текста (договор скина 40). Нет — по языку словаря. */
   answerTimedOut?: string;
+  /** Тихая строка у ответа запасной модели (договор скина 41); с именем модели скин пишет «надпись: имя». Нет — по языку словаря. */
+  answeredByFallbackModel?: string;
   /** Подпись ссылки вместо картинки с чужого адреса, если у картинки нет своей подписи. Нет — русская по умолчанию. */
   externalImageLink?: string;
   /** Отметка у ответа, который модель не дописала: упёрлась в предел длины ответа. Нет — русская по умолчанию. */
@@ -536,7 +538,7 @@ export type ResolvedChatLabels = Omit<ChatLabels, "errors" | "widgets" | "diagra
   Required<
     Pick<
       ChatLabels,
-      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "uploadRetry" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerTimedOutEmpty" | "answerTimedOut" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
+      "externalImageLink" | "sendAfterUpload" | "uploadProgress" | "uploadRetry" | "toolRepeatedSpoken" | "answerStoppedEmpty" | "answerInterruptedEmpty" | "answerTimedOutEmpty" | "answerTimedOut" | "answeredByFallbackModel" | "answerCutByLength" | "answerEdited" | "answerUndelivered" | "toolOutputEdited" | "editAnswer" | "answerEditFailed" | "answerEditSave" | "steeringPending" | "thinkingPhrases" | "thinkingElapsed" | "spendingMessagesLeft" | "spendingMessagesExhausted" | "editMessageLimit" | "agentPanelCloseText"
     >
   > & {
     errors: Record<ErrorNoticeKind, string>;
@@ -792,6 +794,7 @@ export const russianLabels: ResolvedChatLabels = {
   answerInterruptedEmpty: "Ответ оборвался до начала",
   answerTimedOutEmpty: "Модель не ответила вовремя",
   answerTimedOut: "Ответ оборван по времени",
+  answeredByFallbackModel: "Ответила запасная модель",
   externalImageLink: "картинка",
   answerCutByLength: "Ответ оборван по длине",
   answerEdited: "Изменено человеком",
@@ -1130,6 +1133,7 @@ export const englishLabels: ResolvedChatLabels = {
   answerInterruptedEmpty: "The reply broke off before it began",
   answerTimedOutEmpty: "The model didn’t reply in time",
   answerTimedOut: "The reply was cut off for time",
+  answeredByFallbackModel: "Answered by a backup model",
   externalImageLink: "image",
   answerCutByLength: "The reply was cut off for length",
   answerEdited: "Edited by a person",
@@ -1406,6 +1410,7 @@ export function ChatLabelsProvider({ labels, children }: { labels: ChatLabels; c
       answerInterruptedEmpty: labels.answerInterruptedEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerInterruptedEmpty,
       answerTimedOutEmpty: labels.answerTimedOutEmpty ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerTimedOutEmpty,
       answerTimedOut: labels.answerTimedOut ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answerTimedOut,
+      answeredByFallbackModel: labels.answeredByFallbackModel ?? (labels.locale?.startsWith("en") ? englishLabels : russianLabels).answeredByFallbackModel,
       answerCutByLength: labels.answerCutByLength ?? russianLabels.answerCutByLength,
       answerEdited: labels.answerEdited ?? russianLabels.answerEdited,
       answerUndelivered: labels.answerUndelivered ?? russianLabels.answerUndelivered,

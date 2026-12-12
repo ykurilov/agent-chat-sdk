@@ -24,6 +24,7 @@ export function TandemAgentMessage({
   voiceInterrupted,
   cutByLength,
   timedOut,
+  fallbackModel,
   onEdit,
   edited,
   actions,
@@ -69,6 +70,12 @@ export function TandemAgentMessage({
               <TandemThinkingLabel />
             </p>
           )
+        )}
+        {/* Договор 41: ход дописала запасная модель — тихая строка; причина — подсказкой в подробном виде. */}
+        {fallbackModel && (
+          <p data-fallback-model className="mt-2 text-xs text-[var(--foreground-muted)]" {...(fallbackModel.reason && { title: fallbackModel.reason })}>
+            {fallbackModel.name ? `${labels.answeredByFallbackModel}: ${fallbackModel.name}` : labels.answeredByFallbackModel}
+          </p>
         )}
         {notice && <div className="mt-2 w-full">{notice}</div>}
         {voiceInterrupted && <TandemInterruptMark spokenTail={voiceInterrupted.spokenTail} />}

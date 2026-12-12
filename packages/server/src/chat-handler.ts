@@ -70,6 +70,7 @@ import type {
   StaffActor,
   ChatInstructions,
   TurnFinishedHandler,
+  ModelFallbackEvent,
   TurnNotStartedHandler,
   TurnObserver,
   TurnRequestContext,
@@ -269,6 +270,11 @@ export interface ChatHandlerOptions extends ServiceOptionsOfServer {
    * не ждёт, его сбой уходит в `logError`. Нет — ничего не зовётся.
    */
   onTurnFinished?: TurnFinishedHandler;
+  /**
+   * Ход ушёл к запасной модели (`agent.modelFallback`): `{ userId, chatId, messageId, from, to, reason, details? }` — для
+   * учёта и тревоги. Ход обработчик не ждёт, его сбой уходит в `logError`.
+   */
+  onModelFallback?: (event: ModelFallbackEvent) => void | Promise<void>;
   /**
    * Итог хода для приложения: ход ждёт его до `finish`, возвращённые `events` ложатся в ответ частями `data-app-event`.
    * Повторы, срок, состояние в ответе и доделка после перезапуска — как у `ChatServiceOptions.afterTurn`. Событие вне

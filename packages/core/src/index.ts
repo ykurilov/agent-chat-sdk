@@ -307,6 +307,8 @@ export type { ContextBlock, ContextBlockEntry, ContextBlocksInput, ContextBlocks
 export { FROZEN_CONTEXT_PART_TYPE } from "./frozen-context/context-blocks";
 export { END_TURN_PART_TYPE } from "./agent-run/end-turn";
 export type { ProviderFallbackSetting } from "./agent-run/next-attempt";
+export { checkModelFallback, MODEL_FALLBACK_PART_TYPE } from "./agent-run/model-fallback";
+export type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelFallbackSetting, ModelFallbackTarget } from "./agent-run/model-fallback";
 export { STEP_RESET_PART_TYPE, STEPS_MAY_RESET_PART_TYPE, withoutResetSteps } from "./agent-run/step-reset";
 export type { StepResetData } from "./agent-run/step-reset";
 export type { ToolResultLimitSetting } from "./agent-run/tool-result-limit";

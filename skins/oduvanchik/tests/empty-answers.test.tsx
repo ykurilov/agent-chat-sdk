@@ -52,3 +52,15 @@ it("срок хода: до первого слова — «Модель не о
   expect(screen.queryByText("Остановлено")).toBeNull();
   expect(screen.getByRole("button", { name: "Повторить" })).toBeTruthy();
 });
+
+it("ответила запасная модель (договор 41): тихая строка в ленте, и после перезагрузки", async () => {
+  const server = fakeChatServer({
+    history: [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Привет" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "data-model-fallback", data: { modelId: "spare-model", reason: "overloaded" } }, { type: "text", text: "Ответ запасной" }], metadata: { status: "complete" } },
+    ] as never,
+  });
+  vi.stubGlobal("fetch", server.fetch);
+  render(<AgentChat api="/api/chat" chatId="c1" />);
+  expect(await screen.findByText("Ответила запасная модель: spare-model")).toBeTruthy();
+});

@@ -807,6 +807,8 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
       };
     },
     doStream: async ({ prompt, reasoning, providerOptions, tools, abortSignal }) => {
+      // «основная модель упала»: у Gemini 3.8 Flash (единственный провайдер) — перегрузка, ход уходит к запасной модели.
+      if (target.providerModelId === "google/gemini-3.8-flash" && /основная модель упала/i.test(lastUserText(prompt))) throw providerOverloaded();
       // В запросе автопродолжения последнее сообщение человека — пометка о сбое, вопрос стоит перед ней.
       const continuing = autoContinueNotePattern.test(lastUserText(prompt));
       const question = continuing ? (userTexts(prompt).at(-2) ?? "") : withoutAppBlocks(lastUserText(prompt));

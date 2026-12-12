@@ -25,3 +25,17 @@ export function answerBegan(message: AgentChatMessage, text: string): boolean {
 export function closedByTurnTimeout(message: AgentChatMessage): boolean {
   return message.parts.some((part) => part.type === "data-turn-timeout");
 }
+
+/**
+ * Ход дописала запасная модель: ядро пишет в ответ пометку `data-model-fallback` (модель, причина). При скрытой модели
+ * пометка пустая. Нет пометки — `undefined`. Последняя пометка — модель, которая ответила.
+ */
+export function fallbackModelOf(message: { parts: ReadonlyArray<{ type: string }> }): { modelId?: string; reason?: string } | undefined {
+  const mark = message.parts.findLast((part) => part.type === "data-model-fallback") as { data?: { modelId?: unknown; reason?: unknown } } | undefined;
+  if (!mark) return undefined;
+  const data = mark.data ?? {};
+  return {
+    ...(typeof data.modelId === "string" && { modelId: data.modelId }),
+    ...(typeof data.reason === "string" && { reason: data.reason }),
+  };
+}

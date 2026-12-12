@@ -54,6 +54,8 @@ export interface TokenUsage {
 /** Расход одного шага идущего хода и провайдер, у которого он сделан. */
 export type PendingStepUsage = Omit<TokenUsage, "pendingSteps" | "contextTokens"> & {
   providerId: string;
+  /** Модель шага, если ход ушёл к запасной модели; нет — модель ответа. */
+  modelId?: string;
   /** Когда ушёл запрос шага (ISO): по нему цена часов пик. У записей до появления поля нет — берётся начало хода. */
   at?: string;
 };

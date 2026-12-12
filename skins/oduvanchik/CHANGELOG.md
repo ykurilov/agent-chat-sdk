@@ -8,6 +8,19 @@
 - Обновление приложения: обновить пакеты SDK одной версией после выпуска, пересобрать и убрать временные подмены значков. API и CSS-импорты прежние, миграций нет.
 
 
+## 0.122.0
+
+### Minor Changes
+
+- 5764e7c: Запасная другая модель хода (modelFallback).
+
+### Patch Changes
+
+- Updated dependencies [5764e7c]
+  - @ykurilov/agent-chat-react@0.122.0
+  - @ykurilov/agent-chat-flows@0.122.0
+  - @ykurilov/agent-chat-sandbox@0.122.0
+
 ## 0.121.0
 
 ### Patch Changes

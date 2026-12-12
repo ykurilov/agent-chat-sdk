@@ -366,6 +366,8 @@ export async function createDemoApp(options: DemoAppOptions) {
       liveDemos: true,
       // Запасные провайдеры явно: проверки «перегрузка у первого» не зависят от значения по умолчанию в модуле.
       providerFallback: {},
+      // Запасная другая модель только в заглушке: у Gemini 3.8 Flash один провайдер, e2e «ответила запасная модель».
+      ...(mock && { modelFallback: { byModel: { "gemini-3.8-flash": { modelId: "deepseek-4.1-flash", providerId: "deepseek" } } } }),
       // Срок хода только в заглушке и только у модели, которой проверки не отвечают: e2e «модель не ответила вовремя».
       ...(mock && { turnTimeoutMs: { byModel: { "claude-haiku-5.5": DEMO_TURN_TIMEOUT_MS } } }),
       // Помощник «исследователь»: поручение видно в ленте строкой с шагами (T085 этапа 10 фичи 027).

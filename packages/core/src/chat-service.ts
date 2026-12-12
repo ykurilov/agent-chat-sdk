@@ -39,6 +39,8 @@ import type { TurnObserver } from "./agent-run/turn-observer";
 import { checkProviderFallback } from "./agent-run/next-attempt";
 import { createProviderOutages } from "./provider-errors/provider-outages";
 import type { ProviderFallbackSetting } from "./agent-run/next-attempt";
+import { checkModelFallback, modelFallbackRoutes } from "./agent-run/model-fallback";
+import type { ModelFallbackEvent, ModelFallbackSetting } from "./agent-run/model-fallback";
 import { resolveToolResultLimit } from "./agent-run/tool-result-limit";
 import { createToolQueue, resolveSequentialTools } from "./agent-run/sequential-tools";
 import type { SequentialToolsSetting, ToolQueue } from "./agent-run/sequential-tools";
@@ -302,6 +304,16 @@ export interface AgentSettings {
    * следующего провайдера; `scope` и `maxSwitches` — см. `ProviderFallbackSetting`.
    */
   providerFallback?: ProviderFallbackSetting;
+  /**
+   * Запасные другие модели: `{ byModel: { [modelId]: { modelId, providerId?, reasoning? } | список } }`. Сначала тихие
+   * повторы и запасные провайдеры той же модели, затем — запасные модели по порядку. Переход: сеть, 5xx, 429, модели нет,
+   * ключ не принят, кончились деньги, молчание; посреди ответа — как `onSilence: "restart-step-on-next"` (с ним шаг
+   * стирается, без него запасная дописывает ответ). Переполнение, плохой запрос, модерация — без перехода. Запасная
+   * держится до конца хода, со своим потолком вывода, уровнем рассуждений и ценой; кэш основной для хода теряется.
+   * После 3 ходов подряд со сбоем основная на паузе 5 минут (проба раз в минуту). Ответ несёт часть `data-model-fallback`.
+   * Помощники и сжатие идут на своей модели без перехода. Модель или провайдер не из каталога — исключение при создании.
+   */
+  modelFallback?: ModelFallbackSetting;
   /**
    * Срок ответа серверного инструмента (с `execute`: приложения, памяти, веб-инструментов), мс. Не ответил — инструмент
    * получает отмену через `abortSignal`, вызов закрывается ошибкой «Инструмент не ответил за N с…», модель видит её и
@@ -611,6 +623,11 @@ export interface ChatServiceOptions {
    * Ход обработчик не ждёт; бросок или отказ уходит в `logError`. Нет — ничего не зовётся.
    */
   onTurnFinished?: TurnFinishedHandler;
+  /**
+   * Ход ушёл к запасной модели (`agent.modelFallback`): для учёта и тревоги. Ход обработчик не ждёт; бросок или отказ
+   * уходит в `logError`.
+   */
+  onModelFallback?: (event: ModelFallbackEvent) => void | Promise<void>;
   /**
    * Итог хода для приложения (зачёт урока, выдача награды). Зовётся после записи итога и расхода, до `finish` клиенту;
    * пока хук идёт, чат занят. Возвращённые `events` ложатся в конец ответа частями `data-app-event` и идут в поток.
@@ -1503,6 +1520,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     browserToolTimeoutMs: browserToolTimeoutSetting,
     toolResultMaxLength,
     providerFallback,
+    modelFallback,
     cacheMissLog,
     toolTimeoutMs: toolTimeoutSetting,
     repairToolInput,
@@ -1542,6 +1560,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   for (const warning of fallbackSilenceWarnings(options.catalog.providers, modelSilence)) logError(`[запасной прокси] ${warning}`);
   const cacheMissWatch = cacheMissLog === false ? undefined : createCacheMissWatch({ logError });
   checkProviderFallback(providerFallback, options.catalog);
+  checkModelFallback(modelFallback, options.catalog);
   // Отказы провайдеров по деньгам и ключу — общие на службу: пауза пустого провайдера для всех чатов и фона.
   const providerOutages = createProviderOutages({ now: () => now().getTime(), logError });
   const placeMaxLength = resolvePlaceMaxLength(placeMaxLengthSetting);
@@ -2685,6 +2704,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           modelSilence,
           ...(limits.maxOutputTokens !== undefined && { maxOutputTokens: limits.maxOutputTokens }),
           ...(providerFallback !== undefined && { providerFallback }),
+          ...turnModelFallback(model.modelId, chat.ownerId),
           providerOutages,
           ...(cacheMissWatch && { cacheMissWatch }),
           ...(options.turnObserver && { turnObserver: options.turnObserver }),
@@ -2745,16 +2765,16 @@ export function createChatService(input: ChatServiceOptions): ChatService {
           history: () => compaction.historyForAnswer({ chatId, branch, choice: model, abortSignal, answerId }),
           // Переполнение: сжимается ветка до вопроса — продолжаемый ответ (подтверждение, сосед после «Повторить») в план
           // не входит, ход сам ставит его после сжатой истории.
-          compactForOverflow: ({ providerId, abortSignal: signal }) =>
+          compactForOverflow: ({ providerId, modelId, abortSignal: signal }) =>
             compaction.compactForOverflow({
               chatId,
               branch: launch.resume ? branch.slice(0, -1) : branch,
-              choice: { modelId: model.modelId, providerId },
+              choice: { modelId, providerId },
               abortSignal: signal,
               answerId,
             }),
-          compactAnswerSteps: ({ history, steps, providerId, abortSignal: signal }) =>
-            compaction.compactAnswerSteps({ chatId, history, steps, choice: { modelId: model.modelId, providerId }, abortSignal: signal, answerId }),
+          compactAnswerSteps: ({ history, steps, providerId, modelId, abortSignal: signal }) =>
+            compaction.compactAnswerSteps({ chatId, history, steps, choice: { modelId, providerId }, abortSignal: signal, answerId }),
           ...(afterTurn && {
             afterTurn: (finished, stopWaiting) =>
               afterTurn.afterTurn(
@@ -2764,7 +2784,6 @@ export function createChatService(input: ChatServiceOptions): ChatService {
                   ownerId: chat.ownerId,
                   chatId,
                   messageId: answerId,
-                  modelId: model.modelId,
                   trigger: launch.action,
                   channel,
                   ...(subject && { subject }),
@@ -2775,7 +2794,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
                 finished.status === "stopped" ? stopWaiting : AbortSignal.any([stopSignal, liveTurn.shutdown]),
               ),
           }),
-          onFinished: ({ status, messageId, answeredProviderId }) => {
+          onFinished: ({ status, messageId, answeredProviderId, answeredModelId }) => {
             resumeBases.delete(chatId);
             finalStatus = status;
             // Поправки человека: ход продолжается новым ответом на них. Перехват другой копией и остановка службы — нет.
@@ -2783,7 +2802,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
               handOffCorrections(chat, steeringTurn, launch.page, () => started.finished);
             }
             if (options.onTurnFinished) {
-              const turn = { userId: chat.ownerId, chatId, messageId, status, modelId: model.modelId, providerId: answeredProviderId };
+              const turn = { userId: chat.ownerId, chatId, messageId, status, modelId: answeredModelId, providerId: answeredProviderId };
               notifyTurnFinished(options.onTurnFinished, turn, logError);
             }
             // Расход хода уже в журнале: лимиты сверяют пороги. Ход их не ждёт.
@@ -2791,7 +2810,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
             if (status !== "complete") return;
             // Память — к ответившему провайдеру: основной, с которого ушли на запасной, скорее всего ещё лежит.
             // В группе памяти владельца нет: разговор группы в неё не идёт.
-            if (!group) memoryAfterAnswer.run({ ownerId: chat.ownerId, chatId, modelId: model.modelId, providerId: answeredProviderId, answerId: messageId });
+            if (!group) memoryAfterAnswer.run({ ownerId: chat.ownerId, chatId, modelId: answeredModelId, providerId: answeredProviderId, answerId: messageId });
             return compaction.afterAnswer({ chatId, answerId: messageId });
           },
           abortSignal,
@@ -4474,6 +4493,17 @@ export function createChatService(input: ChatServiceOptions): ChatService {
 
   if (options.background) options.background.attach(backgroundPort());
 
+  /** Запасные модели хода: по настройке, ключам на сервере и пределам службы; событие — с владельцем чата. */
+  function turnModelFallback(modelId: string, userId: string) {
+    const routes = modelFallbackRoutes({ setting: modelFallback, catalog: options.catalog, modelId, env, maxOutputTokensOf: (id) => turnLimits.forModel(id).maxOutputTokens });
+    if (routes.length === 0) return {};
+    const onModelFallback = options.onModelFallback;
+    return {
+      modelFallback: routes,
+      ...(onModelFallback && { onModelFallback: (event: ModelFallbackEvent) => onModelFallback({ ...event, userId }) }),
+    };
+  }
+
   /** Что ядро даёт фону: доставку, события, цикл помощника и его модель, лимит. Только фоновые помощники. */
   function backgroundPort(): BackgroundPort {
     const backgroundHelpers = Object.fromEntries(Object.entries(options.agent.helpers ?? {}).filter(([, helper]) => helper.background === true));
@@ -4668,13 +4698,19 @@ function validateUserMessage(
 function stepsByProvider(
   steps: readonly PendingStepUsage[] | undefined,
   unjournaled: TokenUsage,
-): Array<{ providerId: string; spent: TokenUsage; steps: TokenUsage[] }> | null {
+): Array<{ providerId: string; modelId?: string; spent: TokenUsage; steps: TokenUsage[] }> | null {
   if (!steps?.length) return null;
   const total = (field: "inputTokens" | "outputTokens") => steps.reduce((sum, step) => sum + step[field], 0);
   if (total("inputTokens") !== unjournaled.inputTokens || total("outputTokens") !== unjournaled.outputTokens) return null;
-  const groups = new Map<string, TokenUsage[]>();
-  for (const { providerId, ...usage } of steps) groups.set(providerId, [...(groups.get(providerId) ?? []), usage]);
-  return [...groups].map(([providerId, providerSteps]) => ({ providerId, spent: sumOfSteps(providerSteps)!, steps: providerSteps }));
+  // Шаги запасной модели — своей группой: запись по её цене.
+  const groups = new Map<string, { providerId: string; modelId?: string; steps: TokenUsage[] }>();
+  for (const { providerId, modelId, ...usage } of steps) {
+    const key = `${modelId ?? ""}\u0000${providerId}`;
+    const group = groups.get(key) ?? { providerId, ...(modelId !== undefined && { modelId }), steps: [] };
+    group.steps.push(usage);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((group) => ({ ...group, spent: sumOfSteps(group.steps)! }));
 }
 
 /** Запасной пояс даты в запросе: `agent.timeZone`, без него — пояс лимитов. Настройка одна: разные пояса — ошибка (разные имена одного пояса — нет). */

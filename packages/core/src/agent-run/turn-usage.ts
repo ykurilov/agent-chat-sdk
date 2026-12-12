@@ -52,6 +52,8 @@ export type TimedTokenUsage = TokenUsage & { at?: string };
 export interface TurnStep {
   usage: TokenUsage;
   providerId: string;
+  /** Модель шага, если её задал ход (`beginAttempt`): после перехода к запасной модели шаги идут по её цене. */
+  modelId?: string;
   /** Когда ушёл запрос шага (ISO): по нему цена часов пик. */
   at: string;
   /** Номера генераций запросов шага по порядку; `undefined` — провайдер номера не дал. */
@@ -63,6 +65,8 @@ export interface TurnStep {
 /** Шаг, расход которого стоит узнать у провайдера: оценка (нет — шаг оплачен по числам провайдера) и генерации без чисел. */
 export interface StepToSettle {
   providerId: string;
+  /** Модель шага; нет — модель хода. */
+  modelId?: string;
   /** Когда ушёл запрос шага (ISO). Нет — начало хода. */
   at?: string;
   estimate: TokenUsage | null;
@@ -80,6 +84,7 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
   const steps: TurnStep[] = [];
   // Попытка: провайдер, постоянная часть запроса, запрос каждого шага, начатые и завершённые шаги.
   let providerId = "";
+  let modelId: string | undefined;
   let fixedShares = 0;
   let requestShares: number[] = [];
   // Когда ушёл запрос каждого шага попытки.
@@ -114,7 +119,7 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
     if (!wroteSomething && !requestOpen) return null;
     const index = wroteSomething ? startedSteps - 1 : finishedSteps;
     const usage = estimate(index, written.shares, written.reasoningShares);
-    return { usage, providerId, generationIds, at: stepTime(index) };
+    return { usage, providerId, ...(modelId !== undefined && { modelId }), generationIds, at: stepTime(index) };
   }
 
   function stepTime(index: number): string {
@@ -128,9 +133,10 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
   }
 
   return {
-    /** Новая попытка у провайдера `attemptProviderId`: инструкция и описания инструментов её запроса. */
-    beginAttempt(request: { instructions?: unknown; tools?: ToolSet }, attemptProviderId: string): void {
+    /** Новая попытка у провайдера `attemptProviderId` (и модели `attemptModelId`): инструкция и описания инструментов её запроса. */
+    beginAttempt(request: { instructions?: unknown; tools?: ToolSet }, attemptProviderId: string, attemptModelId?: string): void {
       providerId = attemptProviderId;
+      modelId = attemptModelId;
       fixedShares = instructionsShares(request.instructions) + toolsShares(request.tools);
       requestShares = [];
       requestTimes = [];
@@ -182,7 +188,7 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
         const output = contentShares(content);
         stepUsage = estimate(index, output.shares, output.reasoningShares);
       }
-      steps.push({ usage: stepUsage, providerId, generationIds, at: stepTime(index) });
+      steps.push({ usage: stepUsage, providerId, ...(modelId !== undefined && { modelId }), generationIds, at: stepTime(index) });
       nextStep();
     },
     /** Шаг без запроса к провайдеру (готовый текст `endTurn`): в расход не идёт. */
@@ -204,11 +210,19 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
     steps(): readonly TokenUsage[] {
       return steps.map((step) => step.usage);
     },
-    /** Шаги хода по провайдерам, в порядке первого шага у каждого: каждому — запись по его цене. */
-    stepsByProvider(): Array<{ providerId: string; steps: TimedTokenUsage[] }> {
-      const groups = new Map<string, TimedTokenUsage[]>();
-      for (const step of steps) groups.set(step.providerId, [...(groups.get(step.providerId) ?? []), { ...step.usage, at: step.at }]);
-      return [...groups].map(([id, usages]) => ({ providerId: id, steps: usages }));
+    /**
+     * Шаги хода по паре модель + провайдер, в порядке первого шага у каждой: каждой — запись по её цене. `modelId` —
+     * только у шагов, чью модель задал ход.
+     */
+    stepsByProvider(): Array<{ providerId: string; modelId?: string; steps: TimedTokenUsage[] }> {
+      const groups = new Map<string, { providerId: string; modelId?: string; steps: TimedTokenUsage[] }>();
+      for (const step of steps) {
+        const key = `${step.modelId ?? ""}\u0000${step.providerId}`;
+        const group = groups.get(key) ?? { providerId: step.providerId, ...(step.modelId !== undefined && { modelId: step.modelId }), steps: [] };
+        group.steps.push({ ...step.usage, at: step.at });
+        groups.set(key, group);
+      }
+      return [...groups.values()];
     },
     /**
      * Шаги, расход которых стоит узнать у провайдера (FR-058): оценённый — все его генерации; оплаченный по числам —
@@ -218,13 +232,13 @@ export function createTurnUsage(now: () => Date = () => new Date()) {
       return steps.flatMap((step): StepToSettle[] => {
         const ids = step.usage.estimated ? step.generationIds : step.generationIds.slice(0, -1);
         if (ids.length === 0 || !ids.every((id): id is string => id !== undefined)) return [];
-        return [{ providerId: step.providerId, at: step.at, estimate: step.usage.estimated ? step.usage : null, generationIds: ids }];
+        return [{ providerId: step.providerId, ...(step.modelId !== undefined && { modelId: step.modelId }), at: step.at, estimate: step.usage.estimated ? step.usage : null, generationIds: ids }];
       });
     },
     /** Шаги хода с провайдерами вместе с оценкой идущего — в идущий ответ для восстановления (FR-052). */
     pendingSteps(): PendingStepUsage[] {
       const unfinished = unfinishedStep();
-      return (unfinished ? [...steps, unfinished] : steps).map((step) => ({ ...step.usage, providerId: step.providerId, at: step.at }));
+      return (unfinished ? [...steps, unfinished] : steps).map((step) => ({ ...step.usage, providerId: step.providerId, ...(step.modelId !== undefined && { modelId: step.modelId }), at: step.at }));
     },
     /** Расход хода на этот момент вместе с оценкой идущего шага; ничего не потрачено — `null`. */
     total(): TokenUsage | null {

@@ -3,7 +3,7 @@ import { HistoryDetailsContext } from "./history-view";
 import type { FeedChange } from "./history-view";
 import type { ComposerOptions } from "./composer-options";
 import { getToolName, isToolUIPart } from "ai";
-import { answerBegan, closedByTurnTimeout } from "./answer-began";
+import { answerBegan, closedByTurnTimeout, fallbackModelOf } from "./answer-began";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ElementType, ReactNode } from "react";
@@ -85,6 +85,8 @@ import { answerChainsKey, answerChainsOf, settledWithoutText } from "./answer-ch
 interface FeedExtensions extends AgentChatExtensions {
   reasoningVisible?: boolean;
   modelNames?: ModelChoiceView["providers"];
+  /** Имена моделей каталога по id: для пометки запасной модели (договор 41). */
+  modelNamesById?: Record<string, string>;
 }
 
 export interface AgentChatTransport {
@@ -270,12 +272,15 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
   // Only catalog names affect past answers; changing the current model/effort keeps this reference stable.
   const answerNamesKey = showAnswerDetails ? JSON.stringify(modelChoice.providers.map(({ id, name, models }) => ({ id, name, models: models.map(({ id, name }) => ({ id, name })) }))) : "";
   const answerModelNames = useMemo<ModelChoiceView["providers"] | undefined>(() => answerNamesKey ? JSON.parse(answerNamesKey) as ModelChoiceView["providers"] : undefined, [answerNamesKey]);
+  const modelNamesKey = JSON.stringify(modelChoice.providers.flatMap(({ models }) => models.map(({ id, name }) => [id, name])));
+  const modelNamesById = useMemo<Record<string, string>>(() => Object.fromEntries(JSON.parse(modelNamesKey) as [string, string][]), [modelNamesKey]);
   // Свойства страницы несутся вниз одним стабильным объектом: ввод в поле ответы в ленте не перерисовывает.
   const extensions = useMemo<FeedExtensions>(
     () => ({
       reasoningVisible: showReasoning,
       answerDetails: showAnswerDetails,
       ...(answerModelNames && { modelNames: answerModelNames }),
+      modelNamesById,
       ...(widgets && { widgets }),
       ...(diagrams && { diagrams }),
       ...(liveDemos && { liveDemos }),
@@ -286,7 +291,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
       ...(stepPhrases && { stepPhrases }),
       ...(noticeLines && { noticeLines }),
     }),
-    [widgets, diagrams, liveDemos, imageClients, videos, appEvents, workView, stepPhrases, noticeLines, showReasoning, showAnswerDetails, answerModelNames],
+    [widgets, diagrams, liveDemos, imageClients, videos, appEvents, workView, stepPhrases, noticeLines, showReasoning, showAnswerDetails, answerModelNames, modelNamesById],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<MessageFeedHandle>(null);
@@ -1423,6 +1428,11 @@ const AgentAnswer = memo(function AgentAnswer({
   if (closedForCorrection && !hasBody && !notice && !branchSwitcher && !marked) return null;
   const timedOut = status === "stopped" && closedByTurnTimeout(message);
   const emptyText = emptyTextOf({ closedForCorrection, textless, began: answerBegan(piece === message ? message : { ...message, parts: message.parts.filter((part) => part.type !== DELIVERED_CORRECTION_PART_TYPE) }, wholeText), status, timedOut, labels });
+  const fallbackMark = fallbackModelOf(message);
+  const fallbackModel = fallbackMark && {
+    ...(fallbackMark.modelId && { name: extensions.modelNamesById?.[fallbackMark.modelId] ?? fallbackMark.modelId }),
+    ...(extensions.answerDetails && fallbackMark.reason && { reason: fallbackMark.reason }),
+  };
   const answerProvider = extensions.modelNames?.find((provider) => provider.id === message.metadata?.providerId);
   const answerModel = answerProvider?.models.find((model) => model.id === message.metadata?.modelId);
   return (
@@ -1445,6 +1455,7 @@ const AgentAnswer = memo(function AgentAnswer({
         {...(message.metadata?.voiceCut && { voiceInterrupted: { spokenTail: message.metadata.voiceCut.spokenTail } })}
         {...(message.parts.some((part) => part.type === "data-length-cut") && { cutByLength: true })}
         {...(timedOut && { timedOut: true })}
+        {...(fallbackModel && { fallbackModel })}
         {...(actionViews && { actions: actionViews })}
       >
         {parts}

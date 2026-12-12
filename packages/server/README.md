@@ -38,7 +38,7 @@ await chat.flush({ waitForAnswersMs: 20_000 }); // при штатной ост�
   (README ядра, [docs/reply-check.md](https://github.com/ykurilov/agent-chat-sdk/blob/main/docs/reply-check.md)).
 - Тело запроса больше 1 МиБ — `413 { error: { kind: "too_large" } }`, оно не дочитывается.
 - Ход не висит вечно и переживает сбои сам: настройки `agent.toolTimeoutMs`, `agent.modelSilenceTimeout`, `agent.toolResultMaxLength`,
-  `agent.providerFallback`, `agent.sequentialTools`, `agent.timeZone` — описание в README ядра и в разделе «Надёжность хода» getting-started.
+  `agent.providerFallback`, `agent.modelFallback` (запасная другая модель; обработчик `onModelFallback`), `agent.sequentialTools`, `agent.timeZone` — описание в README ядра и в разделе «Надёжность хода» getting-started.
 - Несколько копий сервера на одной базе можно: идущий ответ отмечает «жив», брошенный ответ копии, которая упала, прерывает другая копия.
   Запросы одного чата держите на одной копии. Первое обновление до этой версии — остановите старые копии, потом запускайте новые.
 - `heartbeatIntervalMs` (по умолчанию `10_000`, меньше `1000` — ошибка) — как часто сервер шлёт тихий

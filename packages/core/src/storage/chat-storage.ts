@@ -49,7 +49,7 @@ export type StreamingMessagePatch = Pick<StoredMessage, "parts"> &
  * расхода хода: хранилище с `finishesWithUsage` пишет их одной транзакцией с ответом, без него ядро их не передаёт.
  */
 export type FinishedMessagePatch = { status: FinalAnswerStatus } & Partial<
-  Pick<StoredMessage, "parts" | "usage" | "reasoningDurationsMs" | "error" | "providerId">
+  Pick<StoredMessage, "parts" | "usage" | "reasoningDurationsMs" | "error" | "providerId" | "modelId">
 > & { afterTurn?: AfterTurnState; usageRecords?: readonly UsageRecord[] } & ChatTurnWriteGuard;
 
 /** Новый чат. `createdAt` задан — и создание, и обновление чата получают эту дату; нет — время записи. */

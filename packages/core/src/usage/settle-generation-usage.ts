@@ -66,9 +66,12 @@ export async function settleGenerationUsage(input: GenerationUsageSettlement): P
       `[расход генерации] чат=${input.chatId} провайдер=${step.providerId} генерации=${step.generationIds.join(",")} не узнан: остаётся оценка${failures.size > 0 ? ` (сбои: ${[...failures].join("; ")})` : ""}`,
     );
   }
-  for (const providerId of new Set(settleable.map((step) => step.providerId))) {
-    const steps = settleable.filter((step) => step.providerId === providerId && settled(step, known));
-    if (steps.length > 0) await recordCorrection(input, providerId, steps, known);
+  // Поправка — на пару модель + провайдер: шаги запасной модели идут по её цене.
+  const modelOf = (step: StepToSettle) => step.modelId ?? input.modelId;
+  const pairs = new Map(settleable.map((step) => [`${modelOf(step)}\u0000${step.providerId}`, { modelId: modelOf(step), providerId: step.providerId }]));
+  for (const { modelId, providerId } of pairs.values()) {
+    const steps = settleable.filter((step) => step.providerId === providerId && modelOf(step) === modelId && settled(step, known));
+    if (steps.length > 0) await recordCorrection({ ...input, modelId }, providerId, steps, known);
   }
 }
 
@@ -113,7 +116,7 @@ async function lookUp(input: GenerationUsageSettlement, providerId: string, gene
   }
 }
 
-/** Запись «настоящее минус оценка» по шагам одного провайдера; разницы нет — записи нет. */
+/** Запись «настоящее минус оценка» по шагам одной модели у одного провайдера; разницы нет — записи нет. */
 async function recordCorrection(
   input: GenerationUsageSettlement,
   providerId: string,

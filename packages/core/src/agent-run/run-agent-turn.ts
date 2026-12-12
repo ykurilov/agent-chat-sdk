@@ -32,7 +32,7 @@ import type { ModelCatalog, ModelProfile, ProviderDescription, ResolvedModel } f
 import { classifyProviderError, isKeyLimit } from "../provider-errors/classify-provider-error";
 import { describeProviderFailure } from "../provider-errors/provider-failure-log";
 import { providerErrorDetails } from "../provider-errors/provider-error-details";
-import { FirstChunkTimeoutError, sleep } from "../provider-errors/transient-retry-middleware";
+import { FirstChunkTimeoutError, isProviderSilence, sleep } from "../provider-errors/transient-retry-middleware";
 import { createProviderOutages, isProviderOutage } from "../provider-errors/provider-outages";
 import type { ProviderOutageKind, ProviderOutages } from "../provider-errors/provider-outages";
 import type { LongTermMemory } from "../memory/long-term-memory";
@@ -79,6 +79,8 @@ import { checkedReplyText, createHeldReplyText, createReplyRewrite, createSeenTe
 import type { SeenTexts, TurnReplyChecks } from "./reply-checks";
 import { createSealedAnswerGuard, sealedAnswerEndsOnTool } from "./sealed-answer";
 import { erasableStepStart, STEP_RESET_PART_TYPE, STEPS_MAY_RESET_PART_TYPE } from "./step-reset";
+import { countsTowardModelPause, isModelRequestFailure, MODEL_FALLBACK_PART_TYPE, modelFallbackReason } from "./model-fallback";
+import type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelFallbackRoute } from "./model-fallback";
 import type { NextAttempt, ProviderFallbackSetting } from "./next-attempt";
 import { createRepairToolCall, describeToolInputRepair } from "./repair-tool-call";
 import type { RepairToolInput } from "./repair-tool-call";
@@ -351,14 +353,15 @@ export interface AgentTurnInput {
   /**
    * Вызывается сразу после записи итога хода, до последних кусков потока: клиент, узнавший о конце ответа, застаёт
    * уже сделанное хуком. Ход хук не ждёт, сбой уходит в журнал. Для дел «после ответа», например сжатия.
-   * `answeredProviderId` — провайдер, который ответил: при запасном — запасной, а не лежащий основной.
+   * `answeredProviderId` — провайдер, который ответил: при запасном — запасной, а не лежащий основной. `answeredModelId` —
+   * модель, которая ответила: при запасной модели — она.
    */
-  onFinished?: (result: { status: FinalAnswerStatus; messageId: string; answeredProviderId: string }) => void | Promise<void>;
+  onFinished?: (result: { status: FinalAnswerStatus; messageId: string; answeredProviderId: string; answeredModelId: string }) => void | Promise<void>;
   /**
    * Хук итога хода (служба собирает его из `ChatServiceOptions.afterTurn`). Есть — итог пишется с `afterTurn: "pending"`,
    * а после записи расхода ход ждёт хук: он сам закрывает состояние и дописывает события в ответ, а возвращает
    * дописанные — они уходят клиенту до `message-metadata` и `finish`. Ответ, перехваченный другой копией или не
-   * записанный до конца, хук не получает: его позовёт восстановление. `providerId` — ответивший провайдер. `stopWaiting`
+   * записанный до конца, хук не получает: его позовёт восстановление. `providerId` и `modelId` — кто ответил. `stopWaiting`
    * («Стоп» хода) — хук больше не ждут: он отдаёт `[]` и доделывается сам. Нет — запись и поток прежние.
    */
   afterTurn?: (finished: {
@@ -367,6 +370,7 @@ export interface AgentTurnInput {
     usage: TokenUsage | null;
     error: ChatError | null;
     providerId: string;
+    modelId: string;
   }, stopWaiting: AbortSignal) => Promise<AppEvent[]>;
   /** Итог ответа записан в хранилище, до расхода и `afterTurn`: для срока хода, который не должен обрывать хук. */
   onAnswerWritten?: () => void;
@@ -394,6 +398,14 @@ export interface AgentTurnInput {
    * ход: громкая строка в журнал есть, паузы между ходами нет.
    */
   providerOutages?: ProviderOutages;
+  /**
+   * Запасные другие модели хода по порядку (служба собирает их из `ChatServiceOptions.modelFallback`): модель не ответила
+   * ни у одного своего провайдера — ход дописывает следующая. У каждой свой профиль, провайдер, уровень и потолок вывода.
+   * Держится до конца хода. Нет или пусто — перехода к другой модели нет.
+   */
+  modelFallback?: readonly ModelFallbackRoute[];
+  /** Ход ушёл к запасной модели: учёт и тревога приложения. Сбой обработчика ход не ломает — строка в журнал. */
+  onModelFallback?: (event: ModelFallbackEvent) => void | Promise<void>;
   /** Сроки ответа серверных инструментов по имени, уже проверенные. Нет — 120 с всем. */
   toolTimeout?: ResolvedToolTimeout;
   /** Своя починка кривых аргументов инструмента (`agent.repairToolInput`). */
@@ -436,7 +448,7 @@ export interface AgentTurnInput {
    * или не вышло. Идущее сжатие чата дожидается; «Стоп» обрывает ожидание ошибкой отмены. Нет — переполнение сразу
    * ошибка хода.
    */
-  compactForOverflow?: (input: { providerId: string; abortSignal: AbortSignal }) => Promise<AgentChatMessage[] | null>;
+  compactForOverflow?: (input: { providerId: string; modelId: string; abortSignal: AbortSignal }) => Promise<AgentChatMessage[] | null>;
   /**
    * Сжатие внутри хода: в окно не влез уже сам текущий ответ. Пересказать его первые шаги `steps` по истории хода
    * `history` (до ответа). `null` — не вышло. Нет — после сжатия истории переполнение сразу ошибка хода.
@@ -445,6 +457,7 @@ export interface AgentTurnInput {
     history: readonly AgentChatMessage[];
     steps: AgentChatMessage["parts"];
     providerId: string;
+    modelId: string;
     abortSignal: AbortSignal;
   }) => Promise<string | null>;
   /** Следилка за промахами кэша: общая на службу, помнит прошлые запросы чатов. Нет — промахи не отмечаются. */
@@ -507,7 +520,13 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
   // Служба останавливается: нового захода нет, ход остановлен (`newAttemptAllowed`).
   const noNewAttempts = new AbortController();
   const input: AgentTurnInput = { ...turnInput, abortSignal: AbortSignal.any([turnInput.abortSignal, takeover.signal, noNewAttempts.signal, ...(turnInput.leaseSignal ? [turnInput.leaseSignal] : [])]) };
-  const { storage, messageId, modelId, resume } = input;
+  const { storage, messageId, resume } = input;
+  // Модель хода и её настройки: после перехода к запасной модели (`modelFallback`) — её, до конца хода.
+  let modelId = input.modelId;
+  let routeReasoning = input.reasoning;
+  let routeMaxOutputTokens = input.maxOutputTokens;
+  // Основной провайдер модели хода: у запасной модели — её провайдер.
+  let routePrimaryId = input.providerId;
   const logError = input.logError ?? ((message: string) => console.error(message));
   const logInfo = input.logInfo ?? ((message: string) => console.info(message));
   const startedAt = new Date().toISOString();
@@ -672,6 +691,9 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       });
     let providerId = input.providerId;
     let answeredProviderId = input.providerId;
+    let answeredModelId = input.modelId;
+    // Переход к запасной модели в этом ходе: пометка и уровень рассуждений для итога.
+    let modelFallbackMark: ModelFallbackMark | undefined;
     let viewer: AgentViewer | undefined;
     try {
       const { history: historySource } = input;
@@ -722,14 +744,20 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       }
       const outages = input.providerOutages ?? createProviderOutages({ now: () => (input.now ?? (() => new Date()))().getTime(), logError });
       // Запасные на паузе (кончились деньги, не принят ключ) пропускаются: ответить они всё равно не могут.
-      const allFallbackIds = fallbackProviders({
+      let allFallbackIds = fallbackProviders({
         catalog: input.catalog,
         modelId,
         chosenProviderId: input.providerId,
         env: input.env,
         ...(input.providerFallback !== undefined && { setting: input.providerFallback }),
       });
-      const fallbackProviderIds = allFallbackIds.filter((candidate) => outages.pausedKind(candidate) === undefined);
+      let fallbackProviderIds = allFallbackIds.filter((candidate) => outages.pausedKind(candidate) === undefined);
+      // Запасные модели хода: без ключа на сервере — мимо.
+      const modelRoutes = (input.modelFallback ?? []).filter((route) => {
+        const provider = input.catalog.providers.find((candidate) => candidate.id === route.providerId);
+        return route.modelId !== input.modelId && provider !== undefined && Boolean(input.env[provider.apiKeyEnv]);
+      });
+      let nextModelRoute = 0;
       // Отказ основного по деньгам или ключу в этом ходе: человеку — эта причина, если и запасные не ответят.
       let firstOutage: ProviderOutageKind | undefined;
       let firstOutageDetails: ChatErrorDetails | undefined;
@@ -740,6 +768,9 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         providerId = fallbackProviderIds[0];
         logInfo(`[запасной провайдер] чат=${input.chatId} модель=${modelId} с=${input.providerId} на=${providerId} причина=${primaryPaused} основной на паузе`);
       }
+      // Основная модель на паузе после серии сбоев, или все её провайдеры на паузе, — ход сразу у запасной модели.
+      const primaryModelPaused =
+        modelRoutes.length > 0 && (outages.admitModel(input.modelId) || (primaryPaused !== undefined && fallbackProviderIds[0] === undefined));
       // Ответ открывается сразу: пока идут тихие повторы и переход к запасному, человек видит обычное ожидание.
       // `start` попыток (они его придерживают) дальше не идёт.
       emit({ type: "start", messageId, messageMetadata: { modelId, providerId: input.providerId, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }) } });
@@ -747,7 +778,9 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       // до первого слова ответа.
       if (input.liveDemos && chatHasExternalContent(await storage.listMessages(input.chatId)) && externalContent.announce()) emitRaw(externalContentChunk());
       const silenceSetting = resolveSilenceSwitch(input.providerFallback);
-      if (silenceSetting.onSilence === "restart-step-on-next" && silenceSetting.maxSwitches > 0) {
+      // Шаг может стереться: переход при молчании или — с тем же `onSilence` — переход к запасной модели посреди шага.
+      const stepsMayReset = silenceSetting.onSilence === "restart-step-on-next" && (silenceSetting.maxSwitches > 0 || modelRoutes.length > 0);
+      if (stepsMayReset) {
         emitToClient({ type: STEPS_MAY_RESET_PART_TYPE, data: true, transient: true });
       }
       // Копия выполненных шагов уже в сохранении: её куски идут только клиенту и мимо попытки — началом ответа модели
@@ -781,7 +814,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         mainLoopWaits = true;
       }
       let fallbackUsed = false;
-      const remainingFallbacks = () => providerId === input.providerId ? fallbackProviderIds : fallbackProviderIds.slice(fallbackProviderIds.indexOf(providerId) + 1);
+      const remainingFallbacks = () => providerId === routePrimaryId ? fallbackProviderIds : fallbackProviderIds.slice(fallbackProviderIds.indexOf(providerId) + 1);
       let historyCompacted = false;
       let answerStepsCompacted = false;
       let autoContinues = 0;
@@ -794,6 +827,8 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       let firstChunkSilences = 0;
       /** Запасной по сбою до первого куска ещё доступен: молчание у того же провайдера тогда не повторяется. */
       const fallbackReady = () => !contentSeen && !fallbackUsed && remainingFallbacks().length > 0 && stepsDone < maxSteps;
+      /** Запасная модель ещё есть: молчание и временный сбой не повторяются долго у той же. */
+      const modelFallbackReady = () => nextModelRoute < modelRoutes.length && stepsDone < maxSteps;
       // Шаг запасного кончился: следующий шаг — снова у основного (`scope: "step"`). Только для запасного, выбранного
       // переходом при молчании: запасной по перегрузке остаётся до конца хода.
       let backToPrimary = false;
@@ -803,11 +838,75 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       /** Куда перейти при молчании сейчас; `undefined` — некуда: переходы кончились, шагов на заход не осталось. */
       const silenceTarget = (): string | undefined =>
         silenceSwitch.onSilence === "restart-step-on-next" && silenceSwitches < silenceSwitch.maxSwitches && stepsDone + 1 < maxSteps
-          ? nextSilenceProvider({ currentProviderId: providerId, primaryProviderId: input.providerId, fallbackProviderIds })
+          ? nextSilenceProvider({ currentProviderId: providerId, primaryProviderId: routePrimaryId, fallbackProviderIds })
           : undefined;
       let attemptsOpened = 0;
       // История хода переписана сжатием или пересказом: начало следующего запроса другое, следилке кэша не с чем сравнивать.
       let historyRewritten = false;
+      /**
+       * Ход уходит к следующей запасной модели: недописанное закрывается, открытый шаг стирается, если шаги могут
+       * стираться (`stepsMayReset`), иначе следующая модель продолжает ответ. Дальше — её провайдер, её запасные
+       * провайдеры, её уровень и потолок вывода. Пометка — в ответ, событие — приложению, строка — в журнал.
+       */
+      async function switchModel(reason: ModelFallbackReason, failure?: unknown): Promise<{ erased: boolean }> {
+        const route = modelRoutes[nextModelRoute++]!;
+        const from = { modelId, providerId };
+        const details = failure === undefined ? undefined : detailsOf(failure, providerId);
+        for (const chunk of [...seam.flush(), ...openParts.closingChunks()]) emitNow(chunk);
+        const broken = await saver.snapshot();
+        const eraseFrom = stepOpen && stepsMayReset ? erasableStepStart(broken) : null;
+        let erased = false;
+        if (eraseFrom !== null) {
+          erased = true;
+          emitToClient({ type: STEP_RESET_PART_TYPE, data: { providerId: route.providerId } });
+          const kept = await saver.rewind(eraseFrom);
+          timer.rewind(kept.filter((part) => part.type === "reasoning").length);
+          thoughtTitles?.rewind(kept.filter((part) => part.type === "reasoning").length);
+          contentSeen = hasAnswerContent(kept);
+        } else if (stepOpen) {
+          for (const chunk of closingChunksForHangingCalls(broken)) emitNow(chunk);
+        }
+        const continues = !erased && stepOpen;
+        stepOpen = false;
+        modelId = route.modelId;
+        providerId = route.providerId;
+        routePrimaryId = route.providerId;
+        routeReasoning = route.reasoning ?? undefined;
+        routeMaxOutputTokens = route.maxOutputTokens;
+        allFallbackIds = fallbackProviders({
+          catalog: input.catalog,
+          modelId,
+          chosenProviderId: providerId,
+          env: input.env,
+          ...(input.providerFallback !== undefined && { setting: input.providerFallback }),
+        });
+        fallbackProviderIds = allFallbackIds.filter((candidate) => outages.pausedKind(candidate) === undefined);
+        fallbackUsed = false;
+        firstChunkSilences = 0;
+        switchedBySilence = false;
+        backToPrimary = false;
+        const level = route.reasoning ?? null;
+        modelFallbackMark = {
+          modelId,
+          providerId,
+          ...(level !== null && { reasoning: level }),
+          fromModelId: from.modelId,
+          fromProviderId: from.providerId,
+          reason,
+          ...(details && { details }),
+        };
+        emit({ type: MODEL_FALLBACK_PART_TYPE, data: modelFallbackMark });
+        emitToClient({ type: "message-metadata", messageMetadata: { modelId, providerId, ...(level !== null && { reasoningLevel: level }) } });
+        const parts = await saver.snapshot();
+        const metadata = { modelId, providerId };
+        if (continues) answer.continueAfterBreak(parts, metadata);
+        else answer.update(parts, metadata);
+        logError(`[запасная модель] чат=${input.chatId} с=${from.modelId}/${from.providerId} на=${modelId}/${providerId} причина=${reason} кэш потерян`);
+        if (from.modelId === input.modelId && countsTowardModelPause(reason)) outages.modelFailed({ modelId: input.modelId, fallbackModelId: modelId });
+        notifyModelFallback(input, { chatId: input.chatId, messageId, from, to: { modelId, providerId }, reason, ...(details && { details }) }, logError);
+        return { erased };
+      }
+      if (primaryModelPaused && !mainLoopWaits) await switchModel("paused");
       while (!mainLoopWaits) {
         // Новый заход после сбоя — только если служба не останавливается.
         if (attemptsOpened++ > 0 && !attemptAllowed && input.newAttemptAllowed?.() === false) {
@@ -826,8 +925,11 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         try {
           const found = findModel(input.catalog, modelId, providerId);
           provider = found.provider;
-          attempt = await runAnswerAttempt(input, {
+          // Запасная модель: свой уровень и потолок вывода; шаги — в расход по её цене.
+          const routeInput: AgentTurnInput = modelId === input.modelId ? input : routeInputOf(input, { modelId, reasoning: routeReasoning, maxOutputTokens: routeMaxOutputTokens });
+          attempt = await runAnswerAttempt(routeInput, {
             found,
+            ...(modelId !== input.modelId && { stepModelId: modelId }),
             ...answer.request(),
             steps: { done: stepsDone, max: maxSteps, beforeResume: stepsBeforeResume },
             historyRewritten,
@@ -849,14 +951,15 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             sealedAnswer,
             // Тихий повтор у того же провайдера — только при первом молчании подряд и когда перейти некуда: есть куда —
             // сразу туда, а второе молчание подряд закрывает ход.
-            repeatSilence: () => firstChunkSilences <= 1 && silenceTarget() === undefined && !fallbackReady(),
+            repeatSilence: () => firstChunkSilences <= 1 && silenceTarget() === undefined && !fallbackReady() && !modelFallbackReady(),
             onFirstChunkSilence: () => {
               firstChunkSilences += 1;
             },
             onFirstChunk: () => {
               firstChunkSilences = 0;
             },
-            retryDelaysMs: () => (fallbackReady() ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS : undefined),
+            retryDelaysMs: () =>
+              fallbackReady() || (!contentSeen && modelFallbackReady()) ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS : undefined,
             ...(silenceSwitch.scope === "step" &&
               switchedBySilence && {
                 backToPrimary: () => {
@@ -872,8 +975,16 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             ...(seenTexts && { seenTexts }),
           });
         } catch (error) {
-          // Сбой до запроса к модели (нет ключа, конфликт имён инструментов): переходить некуда.
           if (error instanceof MissingProviderKeyError) logError(error.message, error);
+          // Запасная модель ещё есть, а другая модель тут поможет — ход у неё. Только при сбое самого запроса к модели:
+          // сбой подготовки (история, вложения, хранилище, конфликт имён инструментов) у запасной тот же.
+          const switchReason =
+            !input.abortSignal.aborted && modelFallbackReady() && isModelRequestFailure(error) ? modelFallbackReason(classify(error), error) : undefined;
+          if (switchReason) {
+            await switchModel(switchReason, error);
+            turnUsage.closeAttempt();
+            continue;
+          }
           if (!input.abortSignal.aborted) {
             // Запасной не собрался после отказа основного по деньгам или ключу — человеку причина у основного.
             const kind = classify(error);
@@ -886,12 +997,16 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         const { result } = attempt;
         historyRewritten = false;
         if (result.outcome === "ok") outages.recovered(providerId);
-        if (result.outcome !== "failed" || result.contentSeen) answeredProviderId = providerId;
+        if (result.outcome === "ok" && modelId === input.modelId) outages.modelRecovered(modelId);
+        if (result.outcome !== "failed" || result.contentSeen) {
+          answeredProviderId = providerId;
+          answeredModelId = modelId;
+        }
         // Шаг запасного кончился, а ход идёт дальше: следующий шаг — у основного. Конец попытки клиенту не нужен.
         if (result.outcome === "ok" && backToPrimary) {
           backToPrimary = false;
           switchedBySilence = false;
-          providerId = input.providerId;
+          providerId = routePrimaryId;
           answer.update(await saver.snapshot(), { modelId, providerId: answeredProviderId });
           turnUsage.closeAttempt();
           continue;
@@ -926,6 +1041,14 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         });
         // Шаги хода кончились — новой попытке делать нечего.
         let next: NextAttempt = stepsDone < maxSteps ? decideNextAttempt(result, nextState()) : { action: "fail" };
+        // Модель не ответила ни у одного провайдера (или замолчала посреди шага, а шаги стираются) — к запасной модели,
+        // если другая модель тут поможет.
+        const modelSwitch =
+          modelFallbackReady() &&
+          !input.abortSignal.aborted &&
+          (next.action === "fail" || (next.action === "auto-continue" && stepsMayReset && isProviderSilence(result.error)))
+            ? modelFallbackReason(result.kind, result.error)
+            : undefined;
         const outage = isProviderOutage(result.kind) ? result.kind : undefined;
         if (outage) {
           if (providerId === input.providerId && firstOutage === undefined) {
@@ -938,8 +1061,23 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             ...(isKeyLimit(result.error) && { keyLimit: true }),
             ...(next.action === "fallback"
               ? { fallbackProviderId: next.providerId }
+              : modelSwitch
+                ? { fallbackProviderId: `${modelRoutes[nextModelRoute]!.providerId} (модель ${modelRoutes[nextModelRoute]!.modelId})` }
               : { fallbacksPaused: allFallbackIds.some((candidate) => candidate !== providerId && outages.pausedKind(candidate) !== undefined) }),
           });
+        }
+        if (modelSwitch) {
+          // Остановка службы — перехода не будет: ход останавливается как прежде.
+          attemptAllowed = input.newAttemptAllowed?.() !== false;
+          if (!attemptAllowed) {
+            noNewAttempts.abort();
+            answer.update(parts, { modelId, providerId: answeredProviderId });
+            break;
+          }
+          const { erased } = await switchModel(modelSwitch, result.error);
+          turnUsage.closeAttempt({ erased });
+          if (input.abortSignal.aborted) break;
+          continue;
         }
         if (next.action === "fallback") {
           logError(`[запасной провайдер] чат=${input.chatId} модель=${modelId} с=${providerId} на=${next.providerId} причина=${result.kind} кэш потерян`);
@@ -1057,7 +1195,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
         try {
           if (scope === "history") {
             historyCompacted = true;
-            const compacted = await input.compactForOverflow!({ providerId, abortSignal: input.abortSignal });
+            const compacted = await input.compactForOverflow!({ providerId, modelId, abortSignal: input.abortSignal });
             if (compacted) answer.replaceHistory(compacted);
             return compacted !== null;
           }
@@ -1068,6 +1206,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             history: answer.request().history,
             steps: steps.earlier,
             providerId,
+            modelId,
             abortSignal: input.abortSignal,
           });
           if (summary !== null) answer.retellSteps(summary, steps.earlier.length);
@@ -1092,7 +1231,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     // Ход кончился, пока начало продолжения придержано швом: оно не теряется.
     for (const chunk of seam.flush()) emitNow(chunk);
     // История не прочиталась: поток всё равно открывается куском start с id ответа.
-    if (!started) emit({ type: "start", messageId, messageMetadata: { modelId, providerId: input.providerId, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }) } });
+    if (!started) emit({ type: "start", messageId, messageMetadata: { modelId: input.modelId, providerId: input.providerId, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }) } });
     // В шаге ждёт один виджет: лишние ждущие вызовы закрываются ошибкой — клиент и запись видят одно и то же (FR-003).
     if (input.waitingWidgets && !input.abortSignal.aborted && errors.length === 0) {
       for (const toolCallId of extraWidgetCallIds(await saver.snapshot(), input.waitingWidgets)) {
@@ -1203,8 +1342,13 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     // В сообщении расход копится по паузам и продолжениям, а в журнал расходов идёт только этот ход: до паузы он уже записан.
     const usage = messageUsage();
     const error: ChatError | null = status === "error" ? { kind: errorKind ?? "other", ...(errorDetails && { details: errorDetails }) } : null;
-    // Ответил запасной — сообщение помнит его (FR-031); выбор чата не меняется.
-    const answeredByBackup = answeredProviderId !== input.providerId && { providerId: answeredProviderId };
+    // Ответил запасной — сообщение помнит его (FR-031); выбор чата не меняется. Ответила запасная модель — и её.
+    const answeredByBackup = {
+      ...(answeredProviderId !== input.providerId && { providerId: answeredProviderId }),
+      ...(answeredModelId !== input.modelId && { modelId: answeredModelId }),
+    };
+    // Уровень рассуждений ответа: у запасной модели — её.
+    const answerReasoning = answeredModelId !== input.modelId && modelFallbackMark?.modelId === answeredModelId ? (modelFallbackMark.reasoning ?? undefined) : input.reasoning;
     // Остановленный или оборванный ход тоже стоил денег: завершённые шаги и оценка оборванного. Каждому провайдеру хода —
     // своя запись по его цене: попытки основного до перехода на запасной — по цене основного. Хранилище, которое умеет,
     // пишет их одной транзакцией с ответом.
@@ -1217,7 +1361,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             chatId: input.chatId,
             messageId,
             source: input.usageSource ?? "answer",
-            modelId,
+            modelId: group.modelId ?? input.modelId,
             providerId: group.providerId,
             spent: sumOfSteps(group.steps) ?? emptyTokenUsage(),
             steps: group.steps,
@@ -1234,7 +1378,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
           messageId,
           {
             status,
-            parts: withAnswerReasoning(parts, input.reasoning),
+            parts: withAnswerReasoning(parts, answerReasoning),
             usage,
             reasoningDurationsMs,
             error,
@@ -1260,7 +1404,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
       // чтобы не задвоить (FR-061).
       await storage.updateStreamingMessage(messageId, { parts, reasoningDurationsMs, usage: streamingUsage(), alive: "released" }).catch(() => {});
       // Хук узнаёт, что ход кончился (служба отпускает его запись продолжения); сжатие и память не нужны.
-      if (input.onFinished) runFinishedHook(input, "interrupted", answeredProviderId);
+      if (input.onFinished) runFinishedHook(input, "interrupted", answeredProviderId, answeredModelId);
       throw new Error(`Конечная запись ответа ${messageId} не удалась: ответ оставлен для восстановления`);
     }
     input.onAnswerWritten?.();
@@ -1282,7 +1426,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
           ownerId: input.ownerId,
           chatId: input.chatId,
           messageId,
-          modelId,
+          modelId: input.modelId,
           startedAt,
           steps: stepsToSettle,
           logError,
@@ -1293,14 +1437,14 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     // Хук итога — после записи итога и расхода, до последних кусков: пока он идёт, поток открыт и чат занят. «Стоп»
     // перестаёт его ждать: поток кончается, чат свободен, а хук доделывается в фоне.
     if (input.afterTurn) {
-      const events = await input.afterTurn({ status, parts, usage, error, providerId: answeredProviderId }, input.abortSignal);
+      const events = await input.afterTurn({ status, parts, usage, error, providerId: answeredProviderId, modelId: answeredModelId }, input.abortSignal);
       for (const event of events) emitToClient({ type: APP_EVENT_PART_TYPE, data: event });
     }
-    if (input.onFinished) runFinishedHook(input, status, answeredProviderId);
+    if (input.onFinished) runFinishedHook(input, status, answeredProviderId, answeredModelId);
 
     emitToClient({
       type: "message-metadata",
-      messageMetadata: { status, reasoningDurationsMs, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }), ...titlesMetadata(parts), ...answeredByBackup, ...(usage && { usage }), ...(error && { error }) },
+      messageMetadata: { status, reasoningDurationsMs, ...(answerReasoning !== undefined && { reasoningLevel: answerReasoning }), ...titlesMetadata(parts), ...answeredByBackup, ...(usage && { usage }), ...(error && { error }) },
     });
     if (status === "error") for (const chunk of errors) emitToClient(chunk);
     if (terminal.length === 0) terminal.push(status === "stopped" ? { type: "abort" } : { type: "finish" });
@@ -1356,14 +1500,14 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             chatId: input.chatId,
             messageId,
             source: input.usageSource ?? "answer",
-            modelId,
+            modelId: answeredModelId,
             providerId: answeredProviderId,
             spent: unjournaled,
             logError,
           });
         }
       }
-      if (input.onFinished) runFinishedHook(input, "interrupted", answeredProviderId);
+      if (input.onFinished) runFinishedHook(input, "interrupted", answeredProviderId, answeredModelId);
       emitToClient({ type: "message-metadata", messageMetadata: { status: "interrupted", reasoningDurationsMs, ...(usage && { usage }) } });
       emitToClient({ type: "finish" });
     }
@@ -1404,6 +1548,8 @@ async function runAnswerAttempt(
   input: AgentTurnInput,
   attempt: {
     found: ResolvedModel;
+    /** Модель шагов попытки для расхода: только у запасной модели хода. */
+    stepModelId?: string;
     history: readonly AgentChatMessage[];
     answer?: AgentChatMessage;
     originalMessage?: AgentChatMessage;
@@ -1518,6 +1664,8 @@ async function openAttempt(
   input: AgentTurnInput,
   attempt: {
     found: ResolvedModel;
+    /** Модель шагов попытки для расхода: только у запасной модели хода. */
+    stepModelId?: string;
     history: readonly AgentChatMessage[];
     tailMessages?: readonly ModelMessage[];
     steps: TurnSteps;
@@ -1651,7 +1799,7 @@ async function openAttempt(
       refused: () => attempt.turnUsage.requestRefused(),
     },
   });
-  attempt.turnUsage.beginAttempt(request, providerId);
+  attempt.turnUsage.beginAttempt(request, providerId, attempt.stepModelId);
   attempt.seenTexts?.instructions(request.instructions);
   attempt.seenTexts?.serviceNotices(noticeGroupsOf(attempt.history, attempt.frozenContext));
   const cacheWatch = cacheMissWatch?.forRequest({
@@ -2056,11 +2204,33 @@ function onlyAllowedHelpers(helpers: Record<string, AgentHelper>, group: GroupTu
   return Object.fromEntries(Object.entries(helpers).filter(([name]) => allowed.has(`helper_${name}`)));
 }
 
-function runFinishedHook(input: AgentTurnInput, status: FinalAnswerStatus, answeredProviderId: string): void {
+function runFinishedHook(input: AgentTurnInput, status: FinalAnswerStatus, answeredProviderId: string, answeredModelId: string): void {
   const reportFailure = (failure: unknown) =>
     (input.logError ?? ((message: string) => console.error(message)))(`Хук окончания хода упал: ${failure instanceof Error ? failure.message : "неизвестная ошибка"}`, failure);
   try {
-    void Promise.resolve(input.onFinished!({ status, messageId: input.messageId, answeredProviderId })).catch(reportFailure);
+    void Promise.resolve(input.onFinished!({ status, messageId: input.messageId, answeredProviderId, answeredModelId })).catch(reportFailure);
+  } catch (failure) {
+    reportFailure(failure);
+  }
+}
+
+/** Ход у запасной модели: её id, уровень и потолок вывода вместо настроек основной. */
+function routeInputOf(input: AgentTurnInput, route: { modelId: string; reasoning: string | undefined; maxOutputTokens: number | undefined }): AgentTurnInput {
+  const { reasoning: _reasoning, maxOutputTokens: _maxOutputTokens, ...rest } = input;
+  return {
+    ...rest,
+    modelId: route.modelId,
+    ...(route.reasoning !== undefined && { reasoning: route.reasoning }),
+    ...(route.maxOutputTokens !== undefined && { maxOutputTokens: route.maxOutputTokens }),
+  };
+}
+
+/** `onModelFallback` приложения: ход его не ждёт, сбой — строка в журнал. */
+function notifyModelFallback(input: AgentTurnInput, event: ModelFallbackEvent, logError: (message: string, error?: unknown) => void): void {
+  if (!input.onModelFallback) return;
+  const reportFailure = (failure: unknown) => logError(`Обработчик onModelFallback упал: ${failure instanceof Error ? failure.message : "неизвестная ошибка"}`, failure);
+  try {
+    void Promise.resolve(input.onModelFallback(event)).catch(reportFailure);
   } catch (failure) {
     reportFailure(failure);
   }

@@ -1,5 +1,6 @@
 import { ANSWER_REASONING_PART } from "../conversation/answer-reasoning";
 import type { UIMessageChunk } from "ai";
+import { MODEL_FALLBACK_PART_TYPE } from "../agent-run/model-fallback";
 import { STEP_RESET_PART_TYPE } from "../agent-run/step-reset";
 import { PROVIDER_METADATA_KEYS } from "../conversation/select-reasoning";
 import type { ChatCapabilities } from "./chat-capabilities";
@@ -131,6 +132,13 @@ export function clientVisibilityOf(
     const shown = without(metadata, hiddenMetadataKeys);
     return hidesErrorDetails ? withoutErrorDetails(shown) : shown;
   };
+  // Пометка запасной модели: при скрытой модели — пустая (экран пишет «запасная модель» без имени), причина и подробности сбоя — по праву.
+  const visibleModelFallback = <T extends { type: string; data?: unknown }>(carrier: T): T => {
+    if (carrier.type !== MODEL_FALLBACK_PART_TYPE) return carrier;
+    if (hidesModel) return { ...carrier, data: {} };
+    if (!hidesErrorDetails || typeof carrier.data !== "object" || carrier.data === null) return carrier;
+    return { ...carrier, data: without(carrier.data, ["details", "reason"]) };
+  };
   // Метаданные поставщика целиком: имя поставщика — ключ, внутри бывают провайдер маршрута, расход и детали мыслей.
   const withoutProviderData = <T extends object>(carrier: T): T =>
     hidesModel ? without(carrier, PROVIDER_METADATA_KEYS) : hidesReasoning ? withoutReasoningDetails(carrier) : carrier;
@@ -160,7 +168,7 @@ export function clientVisibilityOf(
         const toolName = toolNameOfPart(part as { type: string; toolName?: unknown });
         return toolName === null || !hidesCall(toolName, part as { toolMetadata?: unknown }) || asksApproval(part) ? [part] : [];
       });
-      const parts = kept.map(withoutProviderData);
+      const parts = kept.map((part) => visibleModelFallback(withoutProviderData(part)));
       const metadata = placesThoughts ? withShownTitles(visibleMetadata(message.metadata), shownTitles) : visibleMetadata(message.metadata);
       return { ...message, parts, ...(message.metadata !== undefined && { metadata }) };
     },
@@ -173,7 +181,7 @@ export function clientVisibilityOf(
       return stream.pipeThrough(
         new TransformStream<UIMessageChunk, UIMessageChunk>({
           transform(original, controller) {
-            const chunk = withoutProviderData(original);
+            const chunk = visibleModelFallback(withoutProviderData(original));
             // Отметка сброса шага несёт провайдера, к которому ушёл ответ; экрану нужен только её тип.
             if (hidesModel && chunk.type === STEP_RESET_PART_TYPE) {
               controller.enqueue({ ...chunk, data: {} } as UIMessageChunk);

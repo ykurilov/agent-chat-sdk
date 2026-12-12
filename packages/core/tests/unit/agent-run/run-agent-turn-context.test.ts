@@ -112,7 +112,7 @@ describe("хук окончания хода", () => {
     });
     const model = mockModel(() => streamOf([streamStart, ...textParts(["Ответ"]), finishWith("stop", 10, 5)]));
     const chunks = await readAll(startTurn(storage, model, { abortSignal: controller.signal, onFinished }));
-    expect(onFinished).toHaveBeenCalledWith({ status: "stopped", messageId: "a1", answeredProviderId: "mock" });
+    expect(onFinished).toHaveBeenCalledWith({ status: "stopped", messageId: "a1", answeredProviderId: "mock", answeredModelId: "mock-model" });
     expect(chunks.at(-1)).toMatchObject({ type: "abort" });
   });
 });

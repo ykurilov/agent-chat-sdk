@@ -1,5 +1,21 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.122.0
+
+### Minor Changes
+
+- 5764e7c: Запасная другая модель хода (modelFallback).
+
+### Patch Changes
+
+- Updated dependencies [5764e7c]
+  - @ykurilov/agent-chat-react@0.122.0
+  - @ykurilov/agent-chat-flows@0.122.0
+  - @ykurilov/agent-chat-mcp@0.122.0
+  - @ykurilov/agent-chat-messengers@0.122.0
+  - @ykurilov/agent-chat-sandbox@0.122.0
+  - @ykurilov/agent-chat-skills@0.122.0
+
 ## 0.121.0
 
 ### Patch Changes

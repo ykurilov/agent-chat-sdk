@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-skills
 
+## 0.122.0
+
+### Patch Changes
+
+- Updated dependencies [5764e7c]
+  - @ykurilov/agent-chat-core@0.122.0
+
 ## 0.121.0
 
 ### Patch Changes

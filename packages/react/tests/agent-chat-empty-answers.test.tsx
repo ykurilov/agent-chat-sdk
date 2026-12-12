@@ -18,8 +18,8 @@ setupChatDom();
 /** Скин-заглушка, который показывает всё, что получает ответ: так видно, что решил слой поведения. */
 const skin: ChatSkin = {
   ...steeringStubSkin,
-  AgentMessage: ({ status, children, empty, emptyText, onRetry, onRegenerate, modelDetails, timedOut }) => (
-    <article data-kind="agent" data-status={status} data-empty={String(empty)} {...(emptyText !== undefined && { "data-empty-text": emptyText })} {...(modelDetails && { "data-model": modelDetails.modelId })} {...(timedOut && { "data-timed-out": "" })}>
+  AgentMessage: ({ status, children, empty, emptyText, onRetry, onRegenerate, modelDetails, timedOut, fallbackModel }) => (
+    <article data-kind="agent" data-status={status} data-empty={String(empty)} {...(emptyText !== undefined && { "data-empty-text": emptyText })} {...(modelDetails && { "data-model": modelDetails.modelId })} {...(timedOut && { "data-timed-out": "" })} {...(fallbackModel && { "data-fallback-model": fallbackModel.name ?? "", "data-fallback-reason": fallbackModel.reason ?? "" })}>
       <div data-parts>{children}</div>
       {onRetry && <button type="button">{russianLabels.retry}</button>}
       {onRegenerate && <button type="button">{russianLabels.regenerate}</button>}
@@ -106,6 +106,21 @@ describe("ответ без текста — не пустая карточка"
     expect(answers[0]!.hasAttribute("data-timed-out")).toBe(false);
     expect(answers[1]!.hasAttribute("data-timed-out")).toBe(true);
     expect(answers[1]!.hasAttribute("data-empty-text")).toBe(false);
+  });
+
+  it("ответила запасная модель (договор 41): скин получает fallbackModel и после перезагрузки; пустая пометка — без имени", async () => {
+    const answers = await rendered([
+      question("u1", "Раз"),
+      { id: "a1", role: "assistant", parts: [{ type: "data-model-fallback", data: {} }, { type: "text", text: "Ответ" }], metadata: meta("complete") },
+      question("u2", "Два"),
+      { id: "a2", role: "assistant", parts: [{ type: "text", text: "Ответ основной" }], metadata: meta("complete") },
+      question("u3", "последний вопрос"),
+      { id: "a3", role: "assistant", parts: [{ type: "data-model-fallback", data: { modelId: "spare-model", reason: "overloaded" } }, { type: "text", text: "Ответ" }], metadata: meta("complete") },
+    ]);
+    expect(answers[0]!.getAttribute("data-fallback-model")).toBe("");
+    expect(answers[1]!.hasAttribute("data-fallback-model")).toBe(false);
+    expect(answers[2]!.getAttribute("data-fallback-model")).toBe("spare-model");
+    expect(answers[2]!.getAttribute("data-fallback-reason")).toBe("overloaded");
   });
 
   it("обрыв до первого слова — своя строка; модель промолчала — прежняя «модель не дала ответа»", async () => {

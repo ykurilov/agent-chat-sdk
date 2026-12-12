@@ -26,6 +26,7 @@ export function OduvanchikAgentMessage({
   voiceInterrupted,
   cutByLength,
   timedOut,
+  fallbackModel,
   onEdit,
   edited,
   actions,
@@ -68,6 +69,12 @@ export function OduvanchikAgentMessage({
           )
         )}
         {modelDetails && !streaming && <p className="oduvanchik-label oduvanchik-answer-meta">{modelDetails.modelName ?? modelDetails.modelId} · {modelDetails.providerName ?? modelDetails.providerId}{modelDetails.reasoning && ` · ${labels.composerSettings.levels[modelDetails.reasoning] ?? labels.reasoningLevels[modelDetails.reasoning as keyof typeof labels.reasoningLevels] ?? modelDetails.reasoning}`}</p>}
+        {/* Договор 41: ход дописала запасная модель — тихая строка; причина — подсказкой в подробном виде. */}
+        {fallbackModel && (
+          <p data-fallback-model className="oduvanchik-label oduvanchik-answer-meta" {...(fallbackModel.reason && { title: fallbackModel.reason })}>
+            {fallbackModel.name ? `${labels.answeredByFallbackModel}: ${fallbackModel.name}` : labels.answeredByFallbackModel}
+          </p>
+        )}
         {notice && <div className="mt-2 w-full">{notice}</div>}
         {voiceInterrupted && <OduvanchikInterruptMark spokenTail={voiceInterrupted.spokenTail} />}
         {/* Строка с кнопками стоит под пузырём всегда, пока ответ пишется — скрытая. Если её вставлять в конце, пузырь

@@ -196,6 +196,7 @@ describe("словарь надписей", () => {
       answerInterruptedEmpty: "Ответ оборвался до начала",
       answerTimedOutEmpty: "Модель не ответила вовремя",
       answerTimedOut: "Ответ оборван по времени",
+      answeredByFallbackModel: "Ответила запасная модель",
       answerEmpty: "Модель не дала ответа",
       externalImageLink: "картинка",
       answerCutByLength: "Ответ оборван по длине",

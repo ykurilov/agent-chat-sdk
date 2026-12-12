@@ -321,6 +321,17 @@ export function describeChatStorageContract(
       expect(saved.find((message) => message.id === "a2")?.providerId).toBe("deepseek");
     });
 
+    it("finishMessage с modelId меняет модель ответа (ответила запасная модель), без поля — модель прежняя", async () => {
+      const storage = await storageWithChat();
+      await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));
+      await storage.insertMessage(streamingAnswer("a1", "u1", "2099-01-01T00:00:01.000Z"));
+      await storage.insertMessage(streamingAnswer("a2", "u1", "2099-01-01T00:00:02.000Z"));
+      await storage.finishMessage("a1", { status: "complete", modelId: "spare-model", providerId: "spare" });
+      await storage.finishMessage("a2", { status: "complete" });
+      expect(await storage.getMessage("a1")).toMatchObject({ modelId: "spare-model", providerId: "spare" });
+      expect((await storage.getMessage("a2"))?.modelId).toBe("deepseek-4.1-flash");
+    });
+
     it("сообщение в конечном состоянии не меняется — MessageAlreadyFinishedError", async () => {
       const storage = await storageWithChat();
       await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));

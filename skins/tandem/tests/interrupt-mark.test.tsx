@@ -95,6 +95,12 @@ describe("ответ агента: закрыт сроком хода (дого�
     expect(screen.queryByText(russianLabels.answerStopped)).toBeNull();
   });
 
+  it("fallbackModel — тихая строка «Ответила запасная модель: имя», причина подсказкой (договор 41)", () => {
+    render(message({ status: "complete", fallbackModel: { name: "DeepSeek 4.1 Flash", reason: "overloaded" } }));
+    const line = screen.getByText(`${russianLabels.answeredByFallbackModel}: DeepSeek 4.1 Flash`);
+    expect(line.getAttribute("title")).toBe("overloaded");
+  });
+
   it("без timedOut — «Остановлено», как прежде", () => {
     render(message());
     expect(screen.getByText(russianLabels.answerStopped)).toBeTruthy();

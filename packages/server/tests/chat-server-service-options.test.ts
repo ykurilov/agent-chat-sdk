@@ -77,6 +77,7 @@ describe("102 createChatServer передаёт службе все её опц�
       abandonedBursts: sentinel("abandonedBursts"),
       background: { listForChat: () => [], cancel: () => {}, answerApproval: () => {} },
       onTurnFinished: () => {},
+      onModelFallback: () => {},
       afterTurn: () => {},
       afterTurnTimeoutMs: 1000,
       afterTurnAttempts: 2,

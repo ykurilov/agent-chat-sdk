@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.122.0
+
+### Minor Changes
+
+- 5764e7c: Запасная другая модель хода (modelFallback).
+
 ## 0.121.0
 
 ### Minor Changes
