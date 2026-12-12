@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.123.0
+
+### Minor Changes
+
+- 48034be: Живая строка ожидания молчащего шага ответа (договор скина 42).
+
 ## 0.122.1
 
 ### Patch Changes

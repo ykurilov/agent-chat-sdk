@@ -60,6 +60,7 @@ import { externalAgentStream, isExternalAgentQuestion } from "./mock-external-ag
  * Невидимое касание приложения (договор скина 37): «Запусти генерации» — ответ «Запустил генерацию…»; пометка приложения
  * «Генерации готовы» (`/api/demo/app-notice`) — четыре вызова `view_work` подряд, затем ответ «Все четыре работы готовы…».
  * Итог хода: «… на зачёт» — ответ «Работа принята: зачёт.», по нему хук демо `afterTurn` даёт событие `lesson_passed`.
+ * Шаг молчит (договор скина 42): «молчаливый шаг» — вызов `current_time` после 4 с ожидания, затем шаг молчит 60 с и отвечает.
  * В модуль не входит.
  */
 
@@ -758,6 +759,42 @@ function longThinkingStream(): ReadableStream<LanguageModelV4StreamPart> {
   });
 }
 
+/** Сколько молчит второй шаг «молчаливого шага»: как у модели без текста рассуждений, чей вызов приходит целиком в конце. */
+export const SILENT_STEP_MS = 60_000;
+
+/**
+ * «молчаливый шаг» (договор скина 42): первый шаг не торопится (SLOW_START_MS) и зовёт `current_time`, второй молчит
+ * SILENT_STEP_MS — ни рассуждений, ни текста, — потом отвечает. Строка «думает» под ответом считает от начала второго шага.
+ */
+function silentStepStream(toolResults: number): ReadableStream<LanguageModelV4StreamPart> {
+  if (toolResults === 0) {
+    return simulateReadableStream({
+      chunks: toolCallStep("Сначала узнаю время.", "current_time", { timeZone: "Europe/Moscow" }, `call-silent-${crypto.randomUUID()}`),
+      initialDelayInMs: SLOW_START_MS,
+      chunkDelayInMs: 45,
+    });
+  }
+  const parts: LanguageModelV4StreamPart[] = [
+    { type: "stream-start", warnings: [] },
+    { type: "text-start", id: "text-0" },
+    ...words("Время узнал, шаг закончен.").map((delta): LanguageModelV4StreamPart => ({ type: "text-delta", id: "text-0", delta })),
+    { type: "text-end", id: "text-0" },
+    { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+  ];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new ReadableStream<LanguageModelV4StreamPart>({
+    start(controller) {
+      timer = setTimeout(() => {
+        for (const part of parts) controller.enqueue(part);
+        controller.close();
+      }, SILENT_STEP_MS);
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  });
+}
+
 /** Ответ на «Кто отвечает?»: пара и настройки рассуждений, как они пришли в запросе, — для проверки выбора в e2e. */
 function whoAnswers({ providerId, providerModelId }: DemoMockTarget, reasoning: unknown, providerOptions: unknown): string {
   return `Отвечает ${providerId}: ${providerModelId}. Настройки рассуждений: ${JSON.stringify({ reasoning, providerOptions })}`;
@@ -825,6 +862,8 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
         ? externalAgentStream(question, abortSignal)
         : /подольше/i.test(question)
         ? longThinkingStream()
+        : /молчаливый шаг/i.test(question)
+        ? silentStepStream(toolResultsThisTurn(prompt))
         : simulateReadableStream({
             chunks: /оборвись посреди ответа/i.test(question)
               ? cutMidAnswerStep(continuing)

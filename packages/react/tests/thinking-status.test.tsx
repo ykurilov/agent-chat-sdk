@@ -200,3 +200,47 @@ describe("живая надпись «думает»: таймер", () => {
     expect(screen.getByTestId("line").textContent).toBe("0 с");
   });
 });
+
+describe("живая надпись «думает»: часы шага (договор 42)", () => {
+  function Lines() {
+    const answer = useThinkingStatus();
+    const step = useThinkingStatus(true, { from: "step" });
+    return <p data-testid="lines">{`${answer.elapsed} | ${step.elapsed}`}</p>;
+  }
+  const Answer = ({ quiet }: { quiet: string | null }) => (
+    <ThinkingClocksProvider>
+      <ThinkingClockProvider id="a1" waiting quiet={quiet}>
+        <Lines />
+      </ThinkingClockProvider>
+    </ThinkingClocksProvider>
+  );
+
+  it("from: step считает от начала затишья; новая метка — счёт с нуля, часы ответа идут дальше", () => {
+    const { rerender } = render(<Answer quiet="1:c1" />);
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.getByTestId("lines").textContent).toBe("10 с | 10 с");
+    rerender(<Answer quiet="2:c2" />);
+    expect(screen.getByTestId("lines").textContent).toBe("10 с | 0 с");
+    act(() => void vi.advanceTimersByTime(5_000));
+    expect(screen.getByTestId("lines").textContent).toBe("15 с | 5 с");
+  });
+
+  it("ответ ожил и снова затих на той же метке — счёт заново, а не с первого затишья", () => {
+    const { rerender } = render(<Answer quiet="1:c1" />);
+    act(() => void vi.advanceTimersByTime(10_000));
+    rerender(<Answer quiet={null} />);
+    act(() => void vi.advanceTimersByTime(7_000));
+    rerender(<Answer quiet="1:c1" />);
+    expect(screen.getByTestId("lines").textContent).toBe("17 с | 0 с");
+  });
+
+  it("без метки затишья from: step считает как часы ответа", () => {
+    render(
+      <ThinkingClockProvider>
+        <Lines />
+      </ThinkingClockProvider>,
+    );
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(screen.getByTestId("lines").textContent).toBe("3 с | 3 с");
+  });
+});

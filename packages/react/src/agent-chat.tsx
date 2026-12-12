@@ -1238,11 +1238,14 @@ const AgentAnswer = memo(function AgentAnswer({
   const customNames = new Set(Object.keys(extensions.widgets ?? {}));
   /** В ответе виден вопрос агента (виджет): ответ дан им, даже без текста. */
   let asked = false;
+  /** С какой записи `entries` начинаются части последнего шага (после последней `step-start`). */
+  let stepEntriesFrom = 0;
   /** Номер следующей схемы в ответе: схемы всех текстовых частей ответа нумеруются подряд. */
   let nextDiagram = 0;
   const fileViews = answerFileViews(message, describeFiles, Boolean(skin.GeneratedImages));
 
   message.parts.forEach((part, index) => {
+    if (part.type === "step-start") stepEntriesFrom = entries.length;
     if (partRange && (index < partRange[0] || index >= partRange[1])) {
       if (part.type === "reasoning" && extensions.reasoningVisible !== false) reasoningIndex++;
       return;
@@ -1397,8 +1400,12 @@ const AgentAnswer = memo(function AgentAnswer({
   });
   // Пустой текст законченного ответа — не часть ответа: тела у него нет. Пока ответ идёт, место под текст остаётся.
   const visibleEntries = status === "streaming" ? entries : entries.filter((entry) => entry.kind !== "shown" || !entry.blank);
+  // Договор 42: ответ что-то показал, а текущий шаг — ещё ничего. Шаг начался, если все вызовы прошлого уже с результатом
+  // (часть `step-start` вкладка видит только с первым куском шага) или пришла `step-start`, а после неё видимого нет.
+  const nextStepRunning = status === "streaming" && toolsOfStepFinished(message.parts);
+  const stepWaiting = status === "streaming" && entries.length > 0 && (nextStepRunning || entries.slice(stepEntriesFrom).every((entry) => entry.kind === "shown" && entry.blank));
   const parts = simple
-    ? workLayoutOf(visibleEntries, { streaming: status === "streaming", phrases: extensions.stepPhrases, labels: labels.workView, thoughts: Object.keys(thoughtTitles).length > 0 }).map((item) =>
+    ? workLayoutOf(visibleEntries, { streaming: status === "streaming", phrases: extensions.stepPhrases, labels: labels.workView, thoughts: Object.keys(thoughtTitles).length > 0, quietStep: stepWaiting }).map((item) =>
         item.kind === "shown" ? item.node : <WorkStepsPart key={`${item.key}:work`} skin={skin} expanded={expanded} item={item} />,
       )
     : detailedItemsOf(visibleEntries.map((entry) => (entry.kind === "shown" ? entry : { node: null })), { streaming: status === "streaming" }).map((item) =>
@@ -1439,7 +1446,7 @@ const AgentAnswer = memo(function AgentAnswer({
   const answerProvider = extensions.modelNames?.find((provider) => provider.id === message.metadata?.providerId);
   const answerModel = answerProvider?.models.find((model) => model.id === message.metadata?.modelId);
   return (
-    <ThinkingClockProvider id={message.id} waiting={status === "streaming"}>
+    <ThinkingClockProvider id={message.id} waiting={status === "streaming"} quiet={stepWaiting ? quietMarkOf(message.parts) : null}>
       <skin.AgentMessage
         {...(extensions.answerDetails && !closedForCorrection && !continued && message.metadata?.modelId && message.metadata?.providerId && { modelDetails: { modelId: message.metadata.modelId, providerId: message.metadata.providerId, ...(answerProvider && { providerName: answerProvider.name }), ...(answerModel && { modelName: answerModel.name }), ...(message.metadata.reasoningLevel !== undefined && { reasoning: message.metadata.reasoningLevel }) } })}
         status={status}
@@ -1459,6 +1466,7 @@ const AgentAnswer = memo(function AgentAnswer({
         {...(message.parts.some((part) => part.type === "data-length-cut") && { cutByLength: true })}
         {...(timedOut && { timedOut: true })}
         {...(fallbackModel && { fallbackModel })}
+        {...(stepWaiting && { stepWaiting: true })}
         {...(actionViews && { actions: actionViews })}
       >
         {parts}
@@ -1467,6 +1475,38 @@ const AgentAnswer = memo(function AgentAnswer({
     </ThinkingClockProvider>
   );
 });
+
+const FINISHED_TOOL_STATES = new Set(["output-available", "output-error", "output-denied"]);
+
+/**
+ * Шаг ответа закончился на вызовах, и все они с результатом: модель уже думает над следующим шагом. Смотрит на части
+ * после последней `step-start`; последняя заметная часть (без пустого текста и служебных `data-*`) — законченный вызов.
+ */
+function toolsOfStepFinished(parts: AgentChatMessage["parts"]): boolean {
+  const step = parts.slice(parts.findLastIndex((part) => part.type === "step-start") + 1);
+  const tools = step.filter((part) => isToolUIPart(part));
+  if (tools.length === 0 || tools.some((part) => !FINISHED_TOOL_STATES.has(part.state))) return false;
+  const last = step.findLast(isNoticeablePart);
+  return last !== undefined && isToolUIPart(last);
+}
+
+/** Заметная часть ответа: не граница шага, не служебная `data-*`, не пустой текст и не пустое законченное раздумье. */
+function isNoticeablePart(part: AgentChatMessage["parts"][number]): boolean {
+  if (part.type === "step-start" || part.type.startsWith("data-")) return false;
+  if (part.type === "text") return part.text.trim().length > 0;
+  if (part.type === "reasoning") return part.state === "streaming" || part.text.trim().length > 0;
+  return true;
+}
+
+/**
+ * Метка затишья молчащего шага — последняя заметная часть ответа (место и вызов). Пока она та же, часы шага идут дальше:
+ * `step-start` и пустой текст их не сбрасывают. Новый вызов с результатом — новая метка, отсчёт от его результата.
+ */
+function quietMarkOf(parts: AgentChatMessage["parts"]): string {
+  const index = parts.findLastIndex(isNoticeablePart);
+  const part = parts[index];
+  return `${index}:${part && isToolUIPart(part) ? part.toolCallId : (part?.type ?? "")}`;
+}
 
 /**
  * Строка вместо текста ответа (договор скина 34); `""` — без строки, `undefined` — у ответа есть текст. Ошибку объясняет

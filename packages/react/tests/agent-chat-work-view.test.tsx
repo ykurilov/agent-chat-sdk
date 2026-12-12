@@ -140,6 +140,26 @@ describe("AgentChat: простой и подробный вид работы а
     act(() => stream.end());
   });
 
+  it("молчащий шаг (договор 42): живой строки «Работаю» нет — прошлые шаги свёрнуты, живой признак один — строка шага", async () => {
+    const server = fakeChatServer();
+    renderAgentChat(server, { skin: simpleSkin, workView: "simple", stepPhrases: phrases });
+    const stream = await sendQuestion(server, "Сделай календарь");
+    stream.push({ type: "start", messageId: "a1" });
+    stream.push({ type: "start-step" });
+    stream.push({ type: "tool-input-available", toolCallId: "call-1", toolName: "write_file", input: { path: "src/components/Calendar.tsx", content: "<div/>" } });
+    await waitFor(() => expect(document.querySelector('[data-kind="work-live"]')?.textContent).toBe("Делаю календарь…"));
+
+    stream.push({ type: "tool-output-available", toolCallId: "call-1", output: "ok" });
+    stream.push({ type: "finish-step" });
+    await waitFor(() => expect(document.querySelector('[data-kind="work-done"]')?.getAttribute("data-count")).toBe("1"));
+    expect(document.querySelector('[data-kind="work-live"]')).toBeNull();
+
+    stream.push({ type: "start-step" });
+    stream.push({ type: "tool-input-available", toolCallId: "call-2", toolName: "look_at_app", input: { device: "mobile" } });
+    await waitFor(() => expect(document.querySelector('[data-kind="work-live"]')?.textContent).toBe("Проверяю на телефоне…"));
+    act(() => stream.end());
+  });
+
   it("подтверждение опасного действия, виджет и ошибка ответа видны как обычно", async () => {
     const history: HistoryMessage[] = [
       question,

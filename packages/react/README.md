@@ -22,6 +22,10 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
 - Надписи — в словаре: `russianLabels`, `ChatLabelsProvider`, `useChatLabels()`.
 - Пока модель думает, надпись живая: фраза из `labels.thinkingPhrases` сменяется каждые 3–4 с, рядом время (`labels.thinkingElapsed`).
   Свой скин берёт их из `useThinkingStatus()`; диктору — постоянная `reasoningRunning`, меняющиеся фразы ему скрывать.
+- Шаг ответа молчит (договор v42, [docs/skin-v42.md](../../docs/skin-v42.md)): после показанных частей начался новый шаг,
+  а от него ещё ничего не видно — `AgentMessage.stepWaiting`. Скину — та же живая строка под последней частью, время —
+  от начала шага: `useThinkingStatus(true, { from: "step" })`. Начало шага — у всех вызовов прошлого шага есть результат
+  или пришла часть `step-start`.
 - Выбор модели: `AgentChat` сам грузит список (`GET …/models`) и передаёт скину `Composer` свойство `modelChoice`
   (меню провайдеров и моделей, уровни рассуждений). Сохраняет выбор `PUT …/:id/model`. Отдельно — хук `useModelChoice`.
 - `voice` — голосовой ввод из `@ykurilov/agent-chat-voice`; без него кнопки микрофона нет. Скину `Composer` уходит `voice`

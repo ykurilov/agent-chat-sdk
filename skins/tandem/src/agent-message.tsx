@@ -25,6 +25,7 @@ export function TandemAgentMessage({
   cutByLength,
   timedOut,
   fallbackModel,
+  stepWaiting,
   onEdit,
   edited,
   actions,
@@ -70,6 +71,12 @@ export function TandemAgentMessage({
               <TandemThinkingLabel />
             </p>
           )
+        )}
+        {/* Договор 42: новый шаг пока молчит — та же живая строка под частями, время от начала шага. */}
+        {streaming && hasParts && stepWaiting && (
+          <p data-thinking-status data-step-waiting role="status" className="flex gap-1.5 py-2 text-xs text-[var(--foreground-muted)]">
+            <TandemThinkingLabel from="step" />
+          </p>
         )}
         {/* Договор 41: ход дописала запасная модель — тихая строка; причина — подсказкой в подробном виде. */}
         {fallbackModel && (

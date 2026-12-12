@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-background
 
+## 0.123.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.123.0
+
 ## 0.122.1
 
 ### Patch Changes

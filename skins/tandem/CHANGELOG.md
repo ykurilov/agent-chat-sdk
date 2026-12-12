@@ -1,5 +1,21 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.123.0
+
+### Minor Changes
+
+- 48034be: Живая строка ожидания молчащего шага ответа (договор скина 42).
+
+### Patch Changes
+
+- Updated dependencies [48034be]
+  - @ykurilov/agent-chat-react@0.123.0
+  - @ykurilov/agent-chat-flows@0.123.0
+  - @ykurilov/agent-chat-messengers@0.123.0
+  - @ykurilov/agent-chat-sandbox@0.123.0
+  - @ykurilov/agent-chat-mcp@0.123.0
+  - @ykurilov/agent-chat-skills@0.123.0
+
 ## 0.122.1
 
 ### Patch Changes

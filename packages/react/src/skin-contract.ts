@@ -357,7 +357,7 @@ export interface StaffMessageView {
 }
 
 /**
- * Договор скина, версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
+ * Договор скина, версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
  * Скины 28 работают без правок. В версии 28 добавились только необязательные значки шагов и заголовки раздумий:
  * `WorkStepsView.live.icon`, `WorkStepsView.done.items`, `icons`, `moreIcons` и `Reasoning.title`, docs/skin-v28.md;
  * скин версии 27 работает без правок: шаги без значков, раздумья — «Думал N сек».
@@ -519,6 +519,13 @@ export interface ChatSkin {
      * для админа, например подсказкой. Скин до 41 пометки не показывает.
      */
     fallbackModel?: { name?: string; reason?: string };
+    /**
+     * Новый шаг идущего ответа пока молчит (версия 42, необязательное; только при `status: "streaming"` и непустых `children`):
+     * шаг начался (у всех вызовов прошлого шага есть результат или пришла часть `step-start`), а ни одной его видимой части ещё нет. Показать под частями ту же живую строку, что у
+     * ответа без частей, со временем от начала шага — `useThinkingStatus(true, { from: "step" })`. Пришла часть шага —
+     * поле уходит. Скин до 42 после первых частей строки не показывает.
+     */
+    stepWaiting?: boolean;
     /** «Изменить ответ» (версия 15, необязательное): есть только в песочнице и только у законченного ответа; подпись `labels.editAnswer`. */
     onEdit?: () => void;
     /** Ответ исправил человек (версия 15, необязательное): показать отметку `labels.answerEdited`. */

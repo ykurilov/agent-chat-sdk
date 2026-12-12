@@ -49,6 +49,11 @@ interface LayoutOptions {
    * (`thoughtTitles`): без них в списке только вызовы, как до 0.69.
    */
   thoughts?: boolean;
+  /**
+   * Идёт молчащий шаг (договор 42): живой признак — строка шага со своими часами, поэтому живой строки шагов нет,
+   * прошлые шаги уже свёрнуты в «Сделано N шагов».
+   */
+  quietStep?: boolean;
 }
 
 /**
@@ -57,7 +62,7 @@ interface LayoutOptions {
  * Остальные — свёрнутые «Сделано N шагов» с понятными фразами; одинаковые фразы подряд — одна строка «… ×N», группа из
  * одних размышлений не показывается. Вызов, оставшийся «идёт» в законченном ответе («Стоп», обрыв), — «не закончил».
  */
-export function workLayoutOf<Node>(entries: AnswerEntry<Node>[], { streaming, phrases, labels, thoughts = false }: LayoutOptions): WorkLayoutItem<Node>[] {
+export function workLayoutOf<Node>(entries: AnswerEntry<Node>[], { streaming, phrases, labels, thoughts = false, quietStep = false }: LayoutOptions): WorkLayoutItem<Node>[] {
   const lastShown = entries.findLastIndex((entry) => entry.kind === "shown" && !entry.blank);
   const layout: WorkLayoutItem<Node>[] = [];
   let index = 0;
@@ -82,7 +87,7 @@ export function workLayoutOf<Node>(entries: AnswerEntry<Node>[], { streaming, ph
       } else if (next.blank) blanks.push({ kind: "shown", node: next.node });
       else break;
     }
-    if (streaming && lastStep > lastShown) {
+    if (streaming && !quietStep && lastStep > lastShown) {
       const live = liveStepOf(group, phrases, labels);
       const completed = doneLinesOf((thoughts ? group : group.filter((step) => step.kind === "tool")).filter((step) => step.kind === "tool" && step.call.state !== "running"), phrases, labels, false).items;
       layout.push({ kind: "live", key, phrase: labels.live(live.phrase), icon: live.icon, ...(completed.length > 0 && { completed }) });

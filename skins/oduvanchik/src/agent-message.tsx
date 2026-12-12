@@ -27,6 +27,7 @@ export function OduvanchikAgentMessage({
   cutByLength,
   timedOut,
   fallbackModel,
+  stepWaiting,
   onEdit,
   edited,
   actions,
@@ -67,6 +68,12 @@ export function OduvanchikAgentMessage({
               <OduvanchikThinkingLabel />
             </p>
           )
+        )}
+        {/* Договор 42: новый шаг пока молчит — та же живая строка под частями, время от начала шага. */}
+        {streaming && hasParts && stepWaiting && (
+          <p data-thinking-status data-step-waiting role="status" className="flex gap-1.5 py-2 text-xs text-[var(--foreground-muted)]">
+            <OduvanchikThinkingLabel from="step" />
+          </p>
         )}
         {modelDetails && !streaming && <p className="oduvanchik-label oduvanchik-answer-meta">{modelDetails.modelName ?? modelDetails.modelId} · {modelDetails.providerName ?? modelDetails.providerId}{modelDetails.reasoning && ` · ${labels.composerSettings.levels[modelDetails.reasoning] ?? labels.reasoningLevels[modelDetails.reasoning as keyof typeof labels.reasoningLevels] ?? modelDetails.reasoning}`}</p>}
         {/* Договор 41: ход дописала запасная модель — тихая строка; причина — подсказкой в подробном виде. */}

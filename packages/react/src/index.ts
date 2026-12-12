@@ -47,7 +47,7 @@ export type {
 } from "./chat-types";
 export { ChatLabelsProvider, customErrorText, englishLabels, englishWorkLabels, englishWorkViewLabels, russianLabels, useChatLabels, voiceErrorText } from "./labels";
 export { useThinkingStatus } from "./thinking-status/thinking-status";
-export type { ThinkingStatus } from "./thinking-status/thinking-status";
+export type { ThinkingStatus, ThinkingStatusOptions } from "./thinking-status/thinking-status";
 export type {
   ChatLabels,
   DiagramLabels,
