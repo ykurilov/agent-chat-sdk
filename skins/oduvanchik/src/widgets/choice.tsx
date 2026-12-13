@@ -22,7 +22,7 @@ export function OduvanchikChoiceWidget(view: Extract<WidgetView, { kind: "choice
         layout="rows"
         options={view.options.map((option) => ({
           value: option,
-          content: <span className="whitespace-pre-wrap break-words">{option}</span>,
+          content: <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{option}</span>,
           checked: view.chosen === option,
         }))}
         {...(onPick && { onPick })}

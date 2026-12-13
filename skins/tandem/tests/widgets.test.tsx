@@ -260,3 +260,26 @@ describe("Тандем: свой виджет и подсказки", () => {
     expect(tandemSkin.SuggestedReplies).toBe(TandemSuggestedReplies);
   });
 });
+
+const longOption = "Всё для кошачьей вечеринки — валерьянка, игрушки, угощения";
+const forbidden = /whitespace-nowrap|truncate|overflow-hidden|text-ellipsis|\bh-\d|\bh-\[/;
+
+describe("Длинный вариант переносится", () => {
+  it("выбор одного: текст и кнопка без классов, запрещающих перенос, и могут сжиматься", () => {
+    render(<TandemWidget {...choice({ options: [longOption, "Реши сам"] })} />);
+    const option = screen.getByRole("radio", { name: longOption });
+    const text = within(option).getByText(longOption);
+    expect(option.className).not.toMatch(forbidden);
+    expect(text.className).not.toMatch(forbidden);
+    expect(option.className).toContain("max-w-full");
+    expect(text.className).toContain("min-w-0");
+    expect(text.className).toContain("whitespace-pre-wrap");
+  });
+
+  it("несколько вариантов: текст может сжиматься и переноситься", () => {
+    render(<TandemWidget {...multi({ options: [longOption, "Реши сам"] })} />);
+    const text = screen.getByText(longOption);
+    expect(text.className).not.toMatch(forbidden);
+    expect(text.className).toContain("min-w-0");
+  });
+});

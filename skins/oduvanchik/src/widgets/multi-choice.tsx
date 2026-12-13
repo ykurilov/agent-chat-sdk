@@ -44,7 +44,7 @@ export function OduvanchikMultiChoiceWidget(view: Extract<WidgetView, { kind: "m
               disabled={!answering || view.pending}
               onChange={() => toggle(option)}
             />
-            <span className="min-w-0 whitespace-pre-wrap break-words">{option}</span>
+            <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{option}</span>
           </label>
         ))}
       </div>

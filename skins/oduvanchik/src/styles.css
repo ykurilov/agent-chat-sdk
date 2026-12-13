@@ -166,7 +166,7 @@
   .oduvanchik-settings-sheet header b { font-size: 17px; font-weight: 600; }
   .oduvanchik-settings-sheet header button { border: 0; background: transparent; color: var(--yk-accent-text); font-size: 15px; font-weight: 600; }
 }
-.oduvanchik-answer-meta { margin: 8px 0 0; }
+.oduvanchik-answer-meta { margin: 8px 0 0; overflow-wrap: anywhere; }
 .oduvanchik-work-live { margin: 8px 0; }
 .oduvanchik-work-live header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--yk-sidebar); font-size: 13px; font-weight: 500; }
 .oduvanchik-work-line { display: flex; align-items: center; gap: 9px; padding: 6px 12px; font-size: 12px; color: var(--yk-muted); }

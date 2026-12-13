@@ -65,7 +65,7 @@ export function RadioOptions<T>({
           onClick={() => onPick?.(option.value)}
           onKeyDown={(event) => onKeyDown(event, index)}
           className={cn(
-            "tandem-focus flex min-w-11 select-none items-center rounded-[var(--radius-control)] border px-3 py-2 transition-colors duration-[var(--motion-fast)]",
+            "tandem-focus flex min-w-11 max-w-full select-none items-center rounded-[var(--radius-control)] border px-3 py-2 transition-colors duration-[var(--motion-fast)]",
             option.checked
               ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-foreground)]"
               : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--foreground)]",

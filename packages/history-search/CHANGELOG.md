@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-history-search
 
+## 0.124.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.124.1
+
 ## 0.124.0
 
 ### Patch Changes

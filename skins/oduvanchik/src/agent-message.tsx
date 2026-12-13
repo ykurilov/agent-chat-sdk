@@ -75,7 +75,7 @@ export function OduvanchikAgentMessage({
             <OduvanchikThinkingLabel from="step" />
           </p>
         )}
-        {modelDetails && !streaming && <p className="oduvanchik-label oduvanchik-answer-meta">{modelDetails.modelName ?? modelDetails.modelId} · {modelDetails.providerName ?? modelDetails.providerId}{modelDetails.reasoning && ` · ${labels.composerSettings.levels[modelDetails.reasoning] ?? labels.reasoningLevels[modelDetails.reasoning as keyof typeof labels.reasoningLevels] ?? modelDetails.reasoning}`}</p>}
+        {modelDetails && !streaming && <p className="oduvanchik-label oduvanchik-answer-meta">{modelDetails.modelName ?? modelDetails.modelId} · {modelDetails.providerName ?? modelDetails.providerId}{modelDetails.reasoning && ` · ${labels.reasoningLevels[modelDetails.reasoning as keyof typeof labels.reasoningLevels] ?? labels.composerSettings.levels[modelDetails.reasoning] ?? modelDetails.reasoning}`}</p>}
         {/* Договор 41: ход дописала запасная модель — тихая строка; причина — подсказкой в подробном виде. */}
         {fallbackModel && (
           <p data-fallback-model className="oduvanchik-label oduvanchik-answer-meta" {...(fallbackModel.reason && { title: fallbackModel.reason })}>

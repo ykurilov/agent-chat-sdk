@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.124.1
+
+### Patch Changes
+
+- 84b54f3: Перенос длинных вариантов в виджетах, полное название уровня рассуждений под ответом.
+- @ykurilov/agent-chat-flows@0.124.1
+  - @ykurilov/agent-chat-mcp@0.124.1
+  - @ykurilov/agent-chat-messengers@0.124.1
+  - @ykurilov/agent-chat-react@0.124.1
+  - @ykurilov/agent-chat-sandbox@0.124.1
+  - @ykurilov/agent-chat-skills@0.124.1
+
 ## 0.124.0
 
 ### Patch Changes

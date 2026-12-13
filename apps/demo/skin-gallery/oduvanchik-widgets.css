@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "@ykurilov/agent-chat-skin-oduvanchik/styles.css";
+@source "../../../skins/oduvanchik/src";
+@source "../node_modules/@tandem/ui/dist";
+html, body, #root { min-height: 100%; margin: 0; }
+.oduvanchik-widgets-page { box-sizing: border-box; min-height: 100dvh; padding: 16px; background: var(--yk-bg); }
