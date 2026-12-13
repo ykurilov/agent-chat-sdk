@@ -27,3 +27,25 @@ for (const skin of ["default", "tandem"] as const) {
     await expect(line).toHaveCount(0);
   });
 }
+
+/*
+ * Ответ затих после текста: заглушка пишет «Сейчас узнаю время.», молчит 20 с и зовёт `current_time`. Через 5 с тишины
+ * под текстом — та же живая строка, время от последнего изменения ответа (сразу около 5 с) и идёт дальше; пришёл вызов —
+ * строки нет.
+ */
+for (const skin of ["default", "tandem"] as const) {
+  test(`${skin}: текст и тишина перед вызовом — живая строка по тишине, вызов её убирает`, async ({ page }) => {
+    await signIn(page, "Анна", "/", skin);
+    await send(page, "Покажи паузу перед вызовом");
+    const answer = lastAnswer(page);
+    const line = answer.locator("[data-step-waiting]");
+
+    await expect(answer.getByText("Сейчас узнаю время.")).toBeVisible({ timeout: 15_000 });
+    await expect(line).toBeVisible({ timeout: 10_000 });
+    expect(seconds(await line.textContent())).toBeGreaterThanOrEqual(5);
+    await expect.poll(async () => seconds(await line.textContent()), { timeout: 10_000 }).toBeGreaterThanOrEqual(8);
+
+    await expect(answer.getByText("Время узнал, готово.")).toBeVisible({ timeout: 30_000 });
+    await expect(line).toHaveCount(0);
+  });
+}

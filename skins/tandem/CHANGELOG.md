@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.124.0
+
+### Patch Changes
+
+- Updated dependencies [dc6e71e]
+  - @ykurilov/agent-chat-react@0.124.0
+  - @ykurilov/agent-chat-flows@0.124.0
+  - @ykurilov/agent-chat-messengers@0.124.0
+  - @ykurilov/agent-chat-sandbox@0.124.0
+  - @ykurilov/agent-chat-mcp@0.124.0
+  - @ykurilov/agent-chat-skills@0.124.0
+
 ## 0.123.0
 
 ### Minor Changes

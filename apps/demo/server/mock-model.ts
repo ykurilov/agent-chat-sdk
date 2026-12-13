@@ -61,6 +61,7 @@ import { externalAgentStream, isExternalAgentQuestion } from "./mock-external-ag
  * «Генерации готовы» (`/api/demo/app-notice`) — четыре вызова `view_work` подряд, затем ответ «Все четыре работы готовы…».
  * Итог хода: «… на зачёт» — ответ «Работа принята: зачёт.», по нему хук демо `afterTurn` даёт событие `lesson_passed`.
  * Шаг молчит (договор скина 42): «молчаливый шаг» — вызов `current_time` после 4 с ожидания, затем шаг молчит 60 с и отвечает.
+ * «пауза перед вызовом» — текст «Сейчас узнаю время.», 20 с тишины, затем вызов `current_time` и ответ.
  * В модуль не входит.
  */
 
@@ -795,6 +796,36 @@ function silentStepStream(toolResults: number): ReadableStream<LanguageModelV4St
   });
 }
 
+/** Сколько модель молчит после текста «паузы перед вызовом»: как модель, чей вызов приходит целиком в конце шага. */
+export const QUIET_BEFORE_CALL_MS = 20_000;
+
+/**
+ * «пауза перед вызовом» (договор скина 42): модель пишет текст и молча готовит вызов QUIET_BEFORE_CALL_MS. Конец текста
+ * приходит вместе с вызовом, как у OpenRouter и DeepSeek. Строка «думает» под ответом появляется по тишине ответа.
+ */
+function quietBeforeCallStream(toolResults: number, abortSignal: AbortSignal | undefined): ReadableStream<LanguageModelV4StreamPart> {
+  const withoutReasoning = (parts: LanguageModelV4StreamPart[]) => parts.filter((part) => !part.type.startsWith("reasoning-"));
+  if (toolResults > 0) return simulateReadableStream({ chunks: withoutReasoning(answerStep("", "Время узнал, готово.")), initialDelayInMs: 300, chunkDelayInMs: 45 });
+  const call = withoutReasoning(toolCallStep("", "current_time", { timeZone: "Europe/Moscow" }, `call-quiet-${crypto.randomUUID()}`)).filter((part) => part.type !== "stream-start");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new ReadableStream<LanguageModelV4StreamPart>({
+    start(controller) {
+      controller.enqueue({ type: "stream-start", warnings: [] });
+      controller.enqueue({ type: "text-start", id: "text-0" });
+      for (const delta of words("Сейчас узнаю время.")) controller.enqueue({ type: "text-delta", id: "text-0", delta });
+      timer = setTimeout(() => {
+        controller.enqueue({ type: "text-end", id: "text-0" });
+        for (const part of call) controller.enqueue(part);
+        controller.close();
+      }, QUIET_BEFORE_CALL_MS);
+      abortSignal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  });
+}
+
 /** Ответ на «Кто отвечает?»: пара и настройки рассуждений, как они пришли в запросе, — для проверки выбора в e2e. */
 function whoAnswers({ providerId, providerModelId }: DemoMockTarget, reasoning: unknown, providerOptions: unknown): string {
   return `Отвечает ${providerId}: ${providerModelId}. Настройки рассуждений: ${JSON.stringify({ reasoning, providerOptions })}`;
@@ -864,6 +895,8 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
         ? longThinkingStream()
         : /молчаливый шаг/i.test(question)
         ? silentStepStream(toolResultsThisTurn(prompt))
+        : /пауз[уа] перед вызовом/i.test(question)
+        ? quietBeforeCallStream(toolResultsThisTurn(prompt), abortSignal)
         : simulateReadableStream({
             chunks: /оборвись посреди ответа/i.test(question)
               ? cutMidAnswerStep(continuing)

@@ -71,7 +71,7 @@ import { useTurnFinishedReport } from "./turn-finished";
 import { appEventOfPart, useAppEventReport } from "./app-events";
 import type { AppEvent, AppEventHandler } from "./app-events";
 import type { TurnFinishedEvent } from "./turn-finished";
-import { ThinkingClockProvider, ThinkingClocksProvider } from "./thinking-status/thinking-status";
+import { ThinkingClockProvider, ThinkingClocksProvider, useAnswerQuiet } from "./thinking-status/thinking-status";
 import { ChatStateContext } from "./chat-state/chat-state";
 import type { ChatStateValues } from "./chat-state/chat-state";
 import { DELIVERED_CORRECTION_PART_TYPE, deliveredCorrectionIdsOf, deliveredMarksOf, steeredAnswerIdsOf, withoutDeliveredCorrections } from "./steering/corrections";
@@ -1403,7 +1403,12 @@ const AgentAnswer = memo(function AgentAnswer({
   // Договор 42: ответ что-то показал, а текущий шаг — ещё ничего. Шаг начался, если все вызовы прошлого уже с результатом
   // (часть `step-start` вкладка видит только с первым куском шага) или пришла `step-start`, а после неё видимого нет.
   const nextStepRunning = status === "streaming" && toolsOfStepFinished(message.parts);
-  const stepWaiting = status === "streaming" && entries.length > 0 && (nextStepRunning || entries.slice(stepEntriesFrom).every((entry) => entry.kind === "shown" && entry.blank));
+  const stepStarted = status === "streaming" && entries.length > 0 && (nextStepRunning || entries.slice(stepEntriesFrom).every((entry) => entry.kind === "shown" && entry.blank));
+  // Затишье по времени: модель написала текст и молча готовит вызов, признака в данных нет. В идущий ответ ничего не приходило
+  // ANSWER_QUIET_MS — та же строка шага. Идущий вызов, ждущий человека виджет и идущее раздумье показывают работу сами.
+  const answerChange = status === "streaming" ? answerChangeMarkOf(message.parts) : null;
+  const quietFrom = useAnswerQuiet(message.id, answerChange, !stepStarted && entries.some((entry) => entry.kind !== "shown" || !entry.blank) && !workShowsItself(message.parts));
+  const stepWaiting = stepStarted || quietFrom !== null;
   const parts = simple
     ? workLayoutOf(visibleEntries, { streaming: status === "streaming", phrases: extensions.stepPhrases, labels: labels.workView, thoughts: Object.keys(thoughtTitles).length > 0, quietStep: stepWaiting }).map((item) =>
         item.kind === "shown" ? item.node : <WorkStepsPart key={`${item.key}:work`} skin={skin} expanded={expanded} item={item} />,
@@ -1446,7 +1451,12 @@ const AgentAnswer = memo(function AgentAnswer({
   const answerProvider = extensions.modelNames?.find((provider) => provider.id === message.metadata?.providerId);
   const answerModel = answerProvider?.models.find((model) => model.id === message.metadata?.modelId);
   return (
-    <ThinkingClockProvider id={message.id} waiting={status === "streaming"} quiet={stepWaiting ? quietMarkOf(message.parts) : null}>
+    <ThinkingClockProvider
+      id={message.id}
+      waiting={status === "streaming"}
+      quiet={stepStarted ? quietMarkOf(message.parts) : quietFrom !== null ? `quiet:${answerChange}` : null}
+      {...(!stepStarted && quietFrom !== null && { quietFrom })}
+    >
       <skin.AgentMessage
         {...(extensions.answerDetails && !closedForCorrection && !continued && message.metadata?.modelId && message.metadata?.providerId && { modelDetails: { modelId: message.metadata.modelId, providerId: message.metadata.providerId, ...(answerProvider && { providerName: answerProvider.name }), ...(answerModel && { modelName: answerModel.name }), ...(message.metadata.reasoningLevel !== undefined && { reasoning: message.metadata.reasoningLevel }) } })}
         status={status}
@@ -1488,6 +1498,21 @@ function toolsOfStepFinished(parts: AgentChatMessage["parts"]): boolean {
   if (tools.length === 0 || tools.some((part) => !FINISHED_TOOL_STATES.has(part.state))) return false;
   const last = step.findLast(isNoticeablePart);
   return last !== undefined && isToolUIPart(last);
+}
+
+/**
+ * Метка содержимого ответа: меняется с каждой пришедшей частью — новая часть, кусок текста или раздумья, смена состояния
+ * вызова. От неё считается тишина ответа.
+ */
+function answerChangeMarkOf(parts: AgentChatMessage["parts"]): string {
+  return parts.map((part) => `${part.type}:${"state" in part ? part.state : ""}:${"text" in part ? part.text.length : ""}`).join("|");
+}
+
+/** Работу видно и без строки шага: идёт вызов (в том числе ждёт человека) или пишется раздумье. */
+function workShowsItself(parts: AgentChatMessage["parts"]): boolean {
+  if (parts.some((part) => isToolUIPart(part) && !FINISHED_TOOL_STATES.has(part.state))) return true;
+  const last = parts.findLast(isNoticeablePart);
+  return last?.type === "reasoning" && last.state === "streaming";
 }
 
 /** Заметная часть ответа: не граница шага, не служебная `data-*`, не пустой текст и не пустое законченное раздумье. */

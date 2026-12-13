@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-storage-sqlite
 
+## 0.124.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.124.0
+
 ## 0.123.0
 
 ### Patch Changes

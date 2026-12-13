@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.124.0
+
+### Minor Changes
+
+- dc6e71e: Строка «думает» после 5 с тишины идущего ответа.
+
 ## 0.123.0
 
 ### Minor Changes
