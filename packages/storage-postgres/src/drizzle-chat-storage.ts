@@ -1,4 +1,6 @@
 import {
+  sameReadParts,
+  withOpenPartsClosed,
   assertChatDataFilter,
   assertKnownFormatVersion,
   ChatAlreadyExistsError,
@@ -14,7 +16,6 @@ import {
   MessageNotAwaitingError,
   RELEASED_ANSWER_ALIVE_AT,
   revertRefusal,
-  sameMessageParts,
 } from "@ykurilov/agent-chat-core";
 import type {
   AnswerAliveMark,
@@ -458,7 +459,7 @@ export function createDrizzleChatStorage(db: ChatDatabase): ChatStorage {
     markAnswerAlive: (messageId, guard) => updateStreaming(messageId, { alive: "now", ...guard }),
 
     finishMessage: async (messageId, { usageRecords: spent, ...final }) => {
-      const finish = (exec: Executor) => updateStreaming(messageId, { ...final, ...(final.afterTurn === "pending" && { alive: "now" as const }) }, exec);
+      const finish = (exec: Executor) => updateStreaming(messageId, { ...final, ...(final.parts && { parts: withOpenPartsClosed({ status: final.status, parts: final.parts }).parts }), ...(final.afterTurn === "pending" && { alive: "now" as const }) }, exec);
       if (!spent?.length) return finish(db);
       // Ответ и его расход — одна транзакция: падение между ними не теряет расход законченного ответа.
       await db.transaction(async (tx) => {
@@ -478,7 +479,7 @@ export function createDrizzleChatStorage(db: ChatDatabase): ChatStorage {
         if (!existing) throw new Error(`Сообщения ${messageId} нет`);
         if (existing.status !== "awaiting_approval") throw new MessageNotAwaitingError(messageId);
         await assertTurnHolder(tx, existing.chatId, patch.expectedTurnHolder, messageId);
-        if (patch.expectedParts && !sameMessageParts(existing.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
+        if (patch.expectedParts && !sameReadParts(existing.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
         await tx
           .update(messages)
           .set({ parts: patch.parts, ...(patch.status && { status: patch.status }), ...aliveAtColumn(patch.alive) })
@@ -490,7 +491,7 @@ export function createDrizzleChatStorage(db: ChatDatabase): ChatStorage {
       // Строка заперта до конца транзакции: другая копия сервера не запишет между сравнением частей и записью.
       return db.transaction(async (tx) => {
         const [existing] = await tx.select({ status: messages.status, parts: messages.parts }).from(messages).where(eq(messages.id, messageId)).for("update");
-        if (!existing || existing.status === "streaming" || !sameMessageParts(existing.parts, expectedParts)) return false;
+        if (!existing || existing.status === "streaming" || !sameReadParts(existing.parts, expectedParts)) return false;
         await tx.update(messages).set({ parts }).where(eq(messages.id, messageId));
         return true;
       });
@@ -914,7 +915,8 @@ function dataCondition(filter: ChatDataFilter | undefined) {
 /** Строка сообщения в запись ядра: без служебных колонок; пустое состояние хука итога — отсутствие поля. */
 function toMessage(row: typeof messages.$inferSelect): StoredMessage {
   const { seq: _seq, aliveAt: _aliveAt, afterTurn, ...message } = row;
-  return { ...message, ...(afterTurn !== null && { afterTurn }) };
+  // Ответ, записанный до закрытия частей при записи итога, читается законченным (`withOpenPartsClosed`).
+  return withOpenPartsClosed({ ...message, ...(afterTurn !== null && { afterTurn }) });
 }
 
 /** Строка памяти в запись ядра: без владельца, время — ISO 8601. */

@@ -1226,6 +1226,9 @@ const AgentAnswer = memo(function AgentAnswer({
   const labels = useChatLabels();
   const durations = message.metadata?.reasoningDurationsMs ?? {};
   const thoughtTitles = message.metadata?.thoughtTitles ?? {};
+  // Части живые, только пока идёт сам ответ: у остановленного или оборванного `state: "streaming"` — недописанное, а
+  // не идущее (так их записывали прежние версии сервера).
+  const answerLive = status === "streaming";
   let reasoningIndex = 0;
   // Простой вид: размышления и вызовы — шаги работы, их раскладывает `workLayoutOf`; подробный — всё как есть.
   const simple = extensions.workView === "simple";
@@ -1267,7 +1270,7 @@ const AgentAnswer = memo(function AgentAnswer({
     if (part.type === "reasoning") {
       if (extensions.reasoningVisible === false) return;
       const ordinal = String(reasoningIndex++);
-      const streaming = part.state === "streaming";
+      const streaming = answerLive && part.state === "streaming";
       const durationMs = streaming ? null : (durations[ordinal] ?? null);
       // Заголовок раздумья от сервера (`thoughtTitles`); пока его нет — прежняя подпись.
       const title = streaming ? undefined : thoughtTitles[ordinal];
@@ -1289,7 +1292,7 @@ const AgentAnswer = memo(function AgentAnswer({
         streaming,
       );
     } else if (part.type === "text") {
-      const streaming = part.state === "streaming";
+      const streaming = answerLive && part.state === "streaming";
       // Теги голоса («[laughs]») слышны, но не видны; в потоке недописанный тег тоже прячется, чтобы не мелькал.
       const markdown = voiceAnswer ? stripVoiceTags(part.text, { partialTail: streaming }) : part.text;
       const blank = markdown.trim().length === 0;

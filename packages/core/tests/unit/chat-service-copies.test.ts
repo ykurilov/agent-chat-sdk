@@ -128,7 +128,7 @@ describe("служба чата: несколько копий сервера н
 
     expect(await copy.recoverInterruptedAnswers({ soleServer: true })).toBe(1);
     expect(await statusOf(storage, "a1")).toBe("interrupted");
-    expect((await storage.getMessage("a1"))?.parts).toEqual([{ type: "text", text: "Начало", state: "streaming" }]);
+    expect((await storage.getMessage("a1"))?.parts).toEqual([{ type: "text", text: "Начало", state: "done" }]);
     expect(written).toHaveLength(1);
     await copy.flush();
   });

@@ -124,7 +124,7 @@ describe("обработчик чата: восстановление после
     };
     const answer = history.messages.find((item) => item.id === "a1");
     expect(answer?.metadata?.status).toBe("interrupted");
-    expect(answer?.parts).toEqual([{ type: "text", text: "Начало ответа", state: "streaming" }]);
+    expect(answer?.parts).toEqual([{ type: "text", text: "Начало ответа", state: "done" }]);
     expect(await handler.recoverInterruptedAnswers()).toBe(0);
   });
 });

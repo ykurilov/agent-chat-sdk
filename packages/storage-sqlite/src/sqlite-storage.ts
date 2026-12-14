@@ -1,4 +1,6 @@
 import {
+  sameReadParts,
+  withOpenPartsClosed,
   aliveAtByLocalClock,
   assertChatDataFilter,
   assertKnownFormatVersion,
@@ -14,7 +16,6 @@ import {
   MessageAlreadyFinishedError,
   MessageNotAwaitingError,
   revertRefusal,
-  sameMessageParts,
   silenceBoundaryByLocalClock,
 } from "@ykurilov/agent-chat-core";
 import type { AnswerAliveMark, Chat, ChatDataFilter, ChatListOptions, ChatStorage, ChatSubjectFilter, MemoryMergeGroup, MemoryNote, MemoryNoteInput, MemoryOptimizationRun, MergedMemoryNote, StoredMessage } from "@ykurilov/agent-chat-core";
@@ -529,7 +530,7 @@ export function createSqliteChatStorage(options: { filePath: string }): SqliteCh
     markAnswerAlive: async (messageId, guard) => updateStreaming(messageId, { alive: "now", ...guard }),
 
     finishMessage: async (messageId, { usageRecords: spent, ...final }) => {
-      const finish = () => updateStreaming(messageId, { ...final, ...(final.afterTurn === "pending" && { alive: "now" as const }) });
+      const finish = () => updateStreaming(messageId, { ...final, ...(final.parts && { parts: withOpenPartsClosed({ status: final.status, parts: final.parts }).parts }), ...(final.afterTurn === "pending" && { alive: "now" as const }) });
       if (!spent?.length) return finish();
       // Ответ и его расход — одна транзакция: падение между ними не теряет расход законченного ответа.
       db.transaction(() => {
@@ -546,7 +547,7 @@ export function createSqliteChatStorage(options: { filePath: string }): SqliteCh
           if (!existing) throw new Error(`Сообщения ${messageId} нет`);
           if (existing.status !== "awaiting_approval") throw new MessageNotAwaitingError(messageId);
           assertTurnHolder(tx, existing.chatId, patch.expectedTurnHolder, messageId);
-          if (patch.expectedParts && !sameMessageParts(existing.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
+          if (patch.expectedParts && !sameReadParts(existing.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
           tx.update(messages)
             .set({ parts: patch.parts, ...(patch.status && { status: patch.status }), ...aliveAtColumn(patch.alive) })
             .where(eq(messages.id, messageId))
@@ -561,7 +562,7 @@ export function createSqliteChatStorage(options: { filePath: string }): SqliteCh
       return db.transaction(
         (tx) => {
           const existing = tx.select({ status: messages.status, parts: messages.parts }).from(messages).where(eq(messages.id, messageId)).get();
-          if (!existing || existing.status === "streaming" || !sameMessageParts(existing.parts, expectedParts)) return false;
+          if (!existing || existing.status === "streaming" || !sameReadParts(existing.parts, expectedParts)) return false;
           tx.update(messages).set({ parts }).where(eq(messages.id, messageId)).run();
           return true;
         },
@@ -962,7 +963,8 @@ function dataConditions(filter: ChatDataFilter | undefined) {
 /** Строка сообщения в запись ядра: без служебных колонок; пустое состояние хука итога — отсутствие поля. */
 function toMessage(row: typeof messages.$inferSelect): StoredMessage {
   const { seq: _seq, aliveAt: _aliveAt, afterTurn, ...message } = row;
-  return { ...message, ...(afterTurn !== null && { afterTurn }) };
+  // Ответ, записанный до закрытия частей при записи итога, читается законченным (`withOpenPartsClosed`).
+  return withOpenPartsClosed({ ...message, ...(afterTurn !== null && { afterTurn }) });
 }
 
 /** Видимая запись памяти этого человека: чужая по тому же id и скрытый оригинал слияния не находятся. */

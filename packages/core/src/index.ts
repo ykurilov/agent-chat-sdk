@@ -64,6 +64,7 @@ export { deriveChatTitle, InvalidChatTitleError, normalizeChatTitle } from "./co
 export { branchForks, currentChildOf, nextSiblingTime, selectCurrentBranch, touchedAt } from "./conversation/branches";
 export type { BranchFork } from "./conversation/branches";
 export { withoutGlueFragments } from "./conversation/glue-fragments";
+export { closeOpenParts, sameReadParts, withOpenPartsClosed } from "./conversation/open-parts";
 export { loadCurrentBranch, loadCurrentBranchLinks } from "./conversation/load-current-branch";
 export { answerEditOf } from "./conversation/answer-edit-record";
 export type { AnswerEditRecord, AnswerEditedInput, AnswerEditedHandler } from "./conversation/answer-edit-record";
@@ -308,7 +309,7 @@ export { FROZEN_CONTEXT_PART_TYPE } from "./frozen-context/context-blocks";
 export { END_TURN_PART_TYPE } from "./agent-run/end-turn";
 export type { ProviderFallbackSetting } from "./agent-run/next-attempt";
 export { checkModelFallback, MODEL_FALLBACK_PART_TYPE } from "./agent-run/model-fallback";
-export type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelFallbackSetting, ModelFallbackTarget } from "./agent-run/model-fallback";
+export type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelFallbackRule, ModelFallbackSetting, ModelFallbackTarget } from "./agent-run/model-fallback";
 export { STEP_RESET_PART_TYPE, STEPS_MAY_RESET_PART_TYPE, withoutResetSteps } from "./agent-run/step-reset";
 export type { StepResetData } from "./agent-run/step-reset";
 export type { ToolResultLimitSetting } from "./agent-run/tool-result-limit";

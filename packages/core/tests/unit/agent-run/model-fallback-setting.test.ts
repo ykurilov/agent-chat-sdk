@@ -1,7 +1,7 @@
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { checkModelFallback, modelFallbackReason, modelFallbackRoutes } from "../../../src/agent-run/model-fallback";
+import { checkModelFallback, MODEL_FALLBACK_RETRY_DELAYS_MS, modelFallbackReason, modelFallbackRetryDelays, modelFallbackRoutes } from "../../../src/agent-run/model-fallback";
 import { extendCatalog } from "../../../src/models/catalog-changes";
 import { mockCatalog, mockEnv, mockModelId } from "../support/mock-model";
 
@@ -72,5 +72,45 @@ describe("modelFallbackReason: поможет ли другая модель", (
     expect(modelFallbackReason("other", apiError(400, "Parameter 'reasoning' is not available for this model"))).toBeUndefined();
     expect(modelFallbackReason("other", new Error("unknown model setting: temperature"))).toBeUndefined();
     expect(modelFallbackReason("context_overflow", apiError(400, "context length exceeded"))).toBeUndefined();
+  });
+});
+
+describe("modelFallback.retryDelaysMs: повторы основной перед запасной", () => {
+  const to = { modelId: "spare-model" };
+
+  it("своя настройка модели главнее общей; нет ни той, ни другой — 1/3/6 с", () => {
+    expect(modelFallbackRetryDelays({ byModel: { [mockModelId]: { to, retryDelaysMs: [500] } }, retryDelaysMs: [2_000, 2_000] }, mockModelId)).toEqual([500]);
+    expect(modelFallbackRetryDelays({ byModel: { [mockModelId]: { to, retryDelaysMs: [] } }, retryDelaysMs: [2_000] }, mockModelId)).toEqual([]);
+    expect(modelFallbackRetryDelays({ byModel: { [mockModelId]: { to } }, retryDelaysMs: [2_000] }, mockModelId)).toEqual([2_000]);
+    expect(modelFallbackRetryDelays({ byModel: { [mockModelId]: to } }, mockModelId)).toEqual(MODEL_FALLBACK_RETRY_DELAYS_MS);
+    expect(MODEL_FALLBACK_RETRY_DELAYS_MS).toEqual([1_000, 3_000, 6_000]);
+  });
+
+  it("форма { to, retryDelaysMs } даёт те же запасные модели", () => {
+    const routes = modelFallbackRoutes({ setting: { byModel: { [mockModelId]: { to: [{ modelId: "spare-model", providerId: "spare" }], retryDelaysMs: [] } } }, catalog, modelId: mockModelId, env });
+    expect(routes).toEqual([{ modelId: "spare-model", providerId: "spare" }]);
+  });
+
+  it.each([null, -1, "fast", [NaN], [Infinity], [-1], ["100"], [60_001], [60_000, 60_000, 1], Object.assign(new Array(3), { 0: 1, 2: 2 }), Array(11).fill(0)])("неверные паузы %j — TypeError и в общей, и в своей настройке", (retryDelaysMs) => {
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: to }, retryDelaysMs } as never, catalog)).toThrow(/modelFallback.retryDelaysMs/);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { to, retryDelaysMs } } } as never, catalog)).toThrow(/modelFallback.byModel\[".+"\].retryDelaysMs/);
+  });
+
+  it("паузы рядом с modelId запасной не действуют — TypeError с подсказкой формы { to, retryDelaysMs }", () => {
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { modelId: "spare-model", retryDelaysMs: [] } } } as never, catalog)).toThrow(/retryDelaysMs рядом с modelId.*\{ to: \{ modelId \}, retryDelaysMs \}/);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: [{ modelId: "spare-model", retryDelaysMs: [] }] } } as never, catalog)).toThrow(/retryDelaysMs рядом с modelId/);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { to: { modelId: "spare-model", retryDelaysMs: [] } } } } as never, catalog)).toThrow(/retryDelaysMs рядом с modelId/);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { to, modelId: "spare-model" } } } as never, catalog)).toThrow(/внутри to/);
+  });
+
+  it("потолки: 60 с на паузу, 120 с вместе, 10 пауз — проходят", () => {
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: to }, retryDelaysMs: [60_000, 60_000] }, catalog)).not.toThrow();
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: to }, retryDelaysMs: Array(10).fill(0) }, catalog)).not.toThrow();
+  });
+
+  it("{ retryDelaysMs } без to — TypeError; верная форма проходит", () => {
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { retryDelaysMs: [] } } } as never, catalog)).toThrow(TypeError);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { to: { modelId: "нет-такой" } } } } as never, catalog)).toThrow(TypeError);
+    expect(() => checkModelFallback({ byModel: { [mockModelId]: { to: [to], retryDelaysMs: [0, 1_000] } }, retryDelaysMs: [] }, catalog)).not.toThrow();
   });
 });

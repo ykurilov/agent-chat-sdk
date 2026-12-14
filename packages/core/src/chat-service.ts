@@ -39,7 +39,7 @@ import type { TurnObserver } from "./agent-run/turn-observer";
 import { checkProviderFallback } from "./agent-run/next-attempt";
 import { createProviderOutages } from "./provider-errors/provider-outages";
 import type { ProviderFallbackSetting } from "./agent-run/next-attempt";
-import { checkModelFallback, modelFallbackRoutes } from "./agent-run/model-fallback";
+import { checkModelFallback, modelFallbackRetryDelays, modelFallbackRoutes } from "./agent-run/model-fallback";
 import type { ModelFallbackEvent, ModelFallbackSetting } from "./agent-run/model-fallback";
 import { resolveToolResultLimit } from "./agent-run/tool-result-limit";
 import { createToolQueue, resolveSequentialTools } from "./agent-run/sequential-tools";
@@ -4500,6 +4500,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     const onModelFallback = options.onModelFallback;
     return {
       modelFallback: routes,
+      modelFallbackRetryDelaysMs: modelFallbackRetryDelays(modelFallback, modelId),
       ...(onModelFallback && { onModelFallback: (event: ModelFallbackEvent) => onModelFallback({ ...event, userId }) }),
     };
   }

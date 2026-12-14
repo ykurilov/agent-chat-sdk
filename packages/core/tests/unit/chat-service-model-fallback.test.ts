@@ -113,4 +113,23 @@ describe("служба: запасная модель (agent.modelFallback)", ()
     expect(answer.parts.some((part) => part.type === MODEL_FALLBACK_PART_TYPE)).toBe(false);
     expect(events).toEqual([]);
   });
+
+  it.each([
+    ["по умолчанию — три повтора", toSpare, 4],
+    ["общая retryDelaysMs: [] — сразу к запасной", { ...toSpare, retryDelaysMs: [] }, 1],
+    ["своя настройка модели главнее общей", { byModel: { [mockModelId]: { to: { modelId: "spare-model" }, retryDelaysMs: [5] } }, retryDelaysMs: [] }, 2],
+  ] as const)("повторы основной перед запасной: %s", async (_name, modelFallback, primaryCalls) => {
+    const primary = busy();
+    const { service, storage } = setup(primary, {}, modelFallback as ModelFallbackSetting);
+    const chat = await service.createChat("anna");
+    await readAll(await service.sendMessage("anna", chat.id, userMessage("u1")));
+
+    expect(primary.doStreamCalls).toHaveLength(primaryCalls);
+    const answer = (await storage.listMessages(chat.id)).filter((message) => message.role === "assistant").at(-1)!;
+    expect(answer).toMatchObject({ status: "complete", modelId: "spare-model" });
+  });
+
+  it("неверные паузы повторов — исключение при создании службы", () => {
+    expect(() => setup(answering("x"), {}, { ...toSpare, retryDelaysMs: [-1] })).toThrow(/modelFallback.retryDelaysMs/);
+  });
 });

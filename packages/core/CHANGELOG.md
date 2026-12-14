@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-core
 
+## 0.125.0
+
+### Minor Changes
+
+- 8880fcb: Повторы основной модели перед запасной; закрытие частей ответа после «Стоп», сбоя и обрыва.
+
 ## 0.124.2
 
 No changes in this release.

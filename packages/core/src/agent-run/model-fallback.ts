@@ -4,6 +4,7 @@ import { MissingProviderKeyError } from "../models/model-catalog";
 import type { ModelCatalog } from "../models/model-catalog";
 import { isAccessRefusal } from "../provider-errors/classify-provider-error";
 import { errorStatusCode, errorText, underlyingError } from "../provider-errors/error-fields";
+import { checkRetryDelays } from "../provider-errors/retry-delays";
 import { isProviderSilence } from "../provider-errors/transient-retry-middleware";
 
 /**
@@ -25,14 +26,52 @@ export interface ModelFallbackTarget {
   modelId: string;
   providerId?: string;
   reasoning?: string;
+  /** Паузы — не у запасной, а у основной: `{ to: { modelId }, retryDelaysMs }`. */
+  retryDelaysMs?: never;
+  to?: never;
 }
 
 /**
- * Запасные другие модели (`ChatServiceOptions.modelFallback`): для модели — одна запасная или список по порядку. Сначала
- * идут тихие повторы и запасные провайдеры той же модели (`providerFallback`), затем запасные модели. `false` или нет
- * модели в `byModel` — перехода к другой модели нет.
+ * Своя настройка модели: запасные (`to`) и свои паузы повторов основной перед ними — главнее общих. Паузы рядом с
+ * `modelId` запасной не принимаются: в списке запасных было бы неясно, перед какой из них они.
  */
-export type ModelFallbackSetting = false | { byModel: Record<string, ModelFallbackTarget | readonly ModelFallbackTarget[]> };
+export interface ModelFallbackRule {
+  to: ModelFallbackTarget | readonly ModelFallbackTarget[];
+  retryDelaysMs?: readonly number[];
+  modelId?: never;
+}
+
+/**
+ * Запасные другие модели (`ChatServiceOptions.modelFallback`): для модели — одна запасная, список по порядку или
+ * `{ to, retryDelaysMs }`. Сначала идут тихие повторы и запасные провайдеры той же модели (`providerFallback`), затем
+ * запасные модели. `false` или нет модели в `byModel` — перехода к другой модели нет.
+ *
+ * `retryDelaysMs` — паузы (мс) тихих повторов временного сбоя (5xx, 429, перегрузка, сеть) у последнего провайдера
+ * модели перед переходом к запасной: длина — число повторов, `[]` — сразу к запасной. По умолчанию
+ * `MODEL_FALLBACK_RETRY_DELAYS_MS`. Своя в `byModel` главнее общей. Только пока ответ не начался.
+ */
+export type ModelFallbackSetting =
+  | false
+  | { byModel: Record<string, ModelFallbackTarget | readonly ModelFallbackTarget[] | ModelFallbackRule>; retryDelaysMs?: readonly number[] };
+
+/**
+ * Паузы повторов основной модели перед запасной по умолчанию: 1, 3 и 6 с — паузы вместе не дольше 10 с
+ * (разброс до +25% съедает запас последней), время самих попыток сверху.
+ * Короткий сбой провайдера (единичный 503) за это время проходит, и ход остаётся у основной с её кэшем; длинный —
+ * уходит к запасной, а человек ждёт не дольше, чем без запасной модели.
+ */
+export const MODEL_FALLBACK_RETRY_DELAYS_MS: readonly number[] = [1_000, 3_000, 6_000];
+
+const isRule = (value: unknown): value is ModelFallbackRule =>
+  typeof value === "object" && value !== null && !Array.isArray(value) && "to" in value;
+
+/** Паузы повторов модели перед запасной: своя настройка модели, общая, значение по умолчанию. */
+export function modelFallbackRetryDelays(setting: ModelFallbackSetting | undefined, modelId: string): readonly number[] {
+  if (!setting) return MODEL_FALLBACK_RETRY_DELAYS_MS;
+  const own = setting.byModel[modelId];
+  return (isRule(own) ? own.retryDelaysMs : undefined) ?? setting.retryDelaysMs ?? MODEL_FALLBACK_RETRY_DELAYS_MS;
+}
+
 
 /** Запасная модель хода: провайдер выбран, потолок вывода — по пределам модели. */
 export interface ModelFallbackRoute {
@@ -108,7 +147,8 @@ export function modelFallbackReason(kind: ChatErrorKind, error: unknown): ModelF
 /** Цели настройки для модели списком; нет — пустой. */
 export function modelFallbackTargets(setting: ModelFallbackSetting | undefined, modelId: string): readonly ModelFallbackTarget[] {
   if (!setting) return [];
-  const targets = setting.byModel[modelId];
+  const value = setting.byModel[modelId];
+  const targets = isRule(value) ? value.to : value;
   if (!targets) return [];
   return Array.isArray(targets) ? targets : [targets as ModelFallbackTarget];
 }
@@ -151,18 +191,27 @@ export function modelFallbackRoutes(input: {
 export function checkModelFallback(setting: ModelFallbackSetting | undefined, catalog: ModelCatalog): void {
   if (setting === undefined || setting === false) return;
   if (typeof setting !== "object" || setting === null || Array.isArray(setting)) {
-    throw new TypeError("modelFallback: ждём false или объект { byModel }");
+    throw new TypeError("modelFallback: ждём false или объект { byModel, retryDelaysMs? }");
   }
   const { byModel } = setting;
+  checkRetryDelays(setting.retryDelaysMs, "modelFallback.retryDelaysMs");
   if (typeof byModel !== "object" || byModel === null || Array.isArray(byModel)) {
-    throw new TypeError("modelFallback.byModel: ждём объект «модель → запасная модель или список»");
+    throw new TypeError("modelFallback.byModel: ждём объект «модель → запасная модель, список или { to, retryDelaysMs? }»");
   }
   for (const [modelId, value] of Object.entries(byModel)) {
     if (!catalog.models.some((model) => model.id === modelId)) throw new TypeError(`modelFallback.byModel: модели «${modelId}» нет в каталоге`);
-    const targets = Array.isArray(value) ? value : [value];
+    if (isRule(value)) {
+      if ("modelId" in value) throw new TypeError(`modelFallback.byModel["${modelId}"]: modelId запасной — внутри to: { to: { modelId }, retryDelaysMs }`);
+      checkRetryDelays(value.retryDelaysMs, `modelFallback.byModel["${modelId}"].retryDelaysMs`);
+    }
+    const to: unknown = isRule(value) ? value.to : value;
+    const targets = Array.isArray(to) ? to : [to];
     for (const target of targets as unknown[]) {
       if (typeof target !== "object" || target === null || typeof (target as ModelFallbackTarget).modelId !== "string") {
-        throw new TypeError(`modelFallback.byModel["${modelId}"]: ждём { modelId, providerId?, reasoning? } или список таких`);
+        throw new TypeError(`modelFallback.byModel["${modelId}"]: ждём { modelId, providerId?, reasoning? }, список таких или { to, retryDelaysMs? }`);
+      }
+      if ("retryDelaysMs" in target) {
+        throw new TypeError(`modelFallback.byModel["${modelId}"]: retryDelaysMs рядом с modelId запасной не действует — пишите { to: { modelId }, retryDelaysMs }`);
       }
       const { modelId: spareId, providerId, reasoning } = target as ModelFallbackTarget;
       if (spareId === modelId) throw new TypeError(`modelFallback.byModel["${modelId}"]: запасная модель совпадает с основной`);

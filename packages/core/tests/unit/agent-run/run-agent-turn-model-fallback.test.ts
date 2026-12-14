@@ -11,6 +11,7 @@ import type { UsageRecord } from "../../../src/conversation/types";
 import { extendCatalog } from "../../../src/models/catalog-changes";
 import type { ModelCatalog } from "../../../src/models/model-catalog";
 import { createProviderOutages, MODEL_FAILURE_SERIES, PROVIDER_OUTAGE_PAUSE_MS } from "../../../src/provider-errors/provider-outages";
+import { onFakeClock } from "../support/fake-clock";
 import { finishPart, mockCatalog, mockEnv, mockModelId, readAll, streamOf, streamStart, textParts } from "../support/mock-model";
 import { savedAnswer, startTurn, storageWithQuestion, textOf } from "../support/turn-fixtures";
 
@@ -185,7 +186,7 @@ describe("runAgentTurn: запасная другая модель (modelFallbac
     const primary = failingWith(error);
     const spare = answering("Запасная");
 
-    const { answer } = await turn(catalogOf({ primary, spare }), primary);
+    const { answer } = await onFakeClock(() => turn(catalogOf({ primary, spare }), primary));
 
     expect(answer.status).toBe("complete");
     expect(answer.modelId).toBe(spareModelId);
@@ -435,5 +436,160 @@ describe("runAgentTurn: запасная другая модель (modelFallbac
     expect(marks(answer.parts)).toEqual([]);
     expect(chunks.some((chunk) => chunk.type === STEPS_MAY_RESET_PART_TYPE)).toBe(false);
     expect(spare.doStreamCalls).toHaveLength(0);
+  });
+});
+
+describe("runAgentTurn: повторы основной модели перед запасной (modelFallback.retryDelaysMs)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 503 без `retry-after`: паузы — наши. */
+  const busy503 = () => new APICallError({ message: "ответ 503", url: "https://provider.test/v1", requestBodyValues: {}, statusCode: 503, responseBody: "busy" });
+
+  /** Отвечает `failures` ошибками подряд, затем текстом. */
+  const failsThenAnswers = (failures: number, error: () => unknown, text: string) => {
+    let calls = 0;
+    return new MockLanguageModelV4({
+      doStream: async () => {
+        if (calls++ < failures) throw error();
+        return { stream: streamOf([streamStart, ...textParts([text]), finishPart()]) };
+      },
+    });
+  };
+
+  const retryLines = (logged: string[]) => logged.filter((line) => line.startsWith("[повтор]"));
+  const pauseOf = (line: string) => Number(/пауза=(\d+)мс/.exec(line)![1]);
+
+  it("два 503 подряд, третья попытка ответила — перехода нет, кэш не потерян, строка «думает» не обрывается", async () => {
+    const primary = failsThenAnswers(2, busy503, "Основная ответила");
+    const spare = answering("Запасная");
+
+    const { answer, logged, events, chunks } = await onFakeClock(() => turn(catalogOf({ primary, spare }), primary));
+
+    expect(primary.doStreamCalls).toHaveLength(3);
+    expect(spare.doStreamCalls).toHaveLength(0);
+    expect(answer).toMatchObject({ status: "complete", modelId: mockModelId });
+    expect(textOf(answer.parts)).toBe("Основная ответила");
+    expect(marks(answer.parts)).toEqual([]);
+    expect(events).toEqual([]);
+    expect(logged.some((line) => line.includes("кэш потерян"))).toBe(false);
+    const retries = retryLines(logged);
+    expect(retries).toHaveLength(2);
+    expect(retries[0]).toMatch(/попытка=2 код=503 пауза=\d+мс/);
+    expect(retries[1]).toMatch(/попытка=3 код=503 пауза=\d+мс/);
+    // Ответ открыт сразу и не закрывается, пока идут повторы: ни ошибки, ни конца до текста.
+    expect(chunks[0]!.type).toBe("start");
+    expect(chunks.some((chunk) => chunk.type === "error")).toBe(false);
+    const firstText = chunks.findIndex((chunk) => chunk.type === "text-delta");
+    expect(chunks.slice(0, firstText).some((chunk) => chunk.type === "finish" || chunk.type === "abort")).toBe(false);
+  });
+
+  it("по умолчанию — три повтора с паузами 1/3/6 с, вместе 10 с, затем запасная модель", async () => {
+    const primary = failingWith(busy503);
+    const spare = answering("Запасная");
+    const { answer, logged } = await onFakeClock(() => turn(catalogOf({ primary, spare }), primary));
+
+    expect(primary.doStreamCalls).toHaveLength(4);
+    expect(spare.doStreamCalls).toHaveLength(1);
+    expect(answer.modelId).toBe(spareModelId);
+    expect(marks(answer.parts)[0]).toMatchObject({ data: { reason: "overloaded" } });
+    // Разброс до +25% у каждой паузы, но вместе — не дольше 10 с: последняя добирает остаток запаса.
+    const pauses = retryLines(logged).map(pauseOf);
+    expect(pauses).toHaveLength(3);
+    expect(pauses[0]).toBeGreaterThanOrEqual(1_000);
+    expect(pauses[0]).toBeLessThanOrEqual(1_250);
+    expect(pauses[1]).toBeGreaterThanOrEqual(3_000);
+    expect(pauses[1]).toBeLessThanOrEqual(3_750);
+    expect(pauses.reduce((sum, pause) => sum + pause, 0)).toBe(10_000);
+    expect(logged.some((line) => line.startsWith("[запасная модель]") && line.includes("кэш потерян"))).toBe(true);
+  });
+
+  it("заданные паузы: число повторов — длина списка; [] — сразу к запасной", async () => {
+    for (const delays of [[], [100, 200]]) {
+      const primary = failingWith(busy503);
+      const spare = answering("Запасная");
+      const { answer } = await onFakeClock(() => turn(catalogOf({ primary, spare }), primary, { modelFallbackRetryDelaysMs: delays }));
+      expect(primary.doStreamCalls).toHaveLength(delays.length + 1);
+      expect(answer.modelId).toBe(spareModelId);
+    }
+  });
+
+  it("«Стоп» в паузе между повторами обрывает её сразу: без перехода, ход остановлен", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const primary = failingWith(busy503);
+    const spare = answering("Запасная");
+    const storage = await storageWithQuestion();
+    const logged: string[] = [];
+    let done = false;
+    const reading = readAll(
+      startTurn(storage, primary, {
+        catalog: catalogOf({ primary, spare }),
+        env: spareEnv,
+        providerFallback: false,
+        modelFallback: toSpare,
+        modelFallbackRetryDelaysMs: [60_000],
+        abortSignal: controller.signal,
+        logError: (line) => logged.push(line),
+      }),
+    ).finally(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(retryLines(logged)).toHaveLength(1);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(done).toBe(true);
+    await reading;
+
+    const answer = (await savedAnswer(storage))!;
+    expect(answer.status).toBe("stopped");
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(spare.doStreamCalls).toHaveLength(0);
+    expect(logged.some((line) => line.startsWith("[запасная модель]"))).toBe(false);
+  });
+
+  it("Retry-After у 429 учитывается, если влезает в запас пауз; длинный — не дольше запаса", async () => {
+    const rateLimited = (seconds: string) => () =>
+      new APICallError({ message: "ответ 429", url: "https://provider.test/v1", requestBodyValues: {}, statusCode: 429, responseBody: "slow down", responseHeaders: { "retry-after": seconds } });
+
+    const short = failsThenAnswers(1, rateLimited("2"), "Основная");
+    const first = await onFakeClock(() => turn(catalogOf({ primary: short, spare: answering("Запасная") }), short));
+    expect(retryLines(first.logged).map(pauseOf)).toEqual([2_000]);
+    expect(first.answer.modelId).toBe(mockModelId);
+
+    // Провайдер просит ждать дольше запаса: раньше срока не стучим — сразу к запасной.
+    const long = failingWith(rateLimited("120"));
+    const second = await onFakeClock(() => turn(catalogOf({ primary: long, spare: answering("Запасная") }), long));
+    expect(long.doStreamCalls).toHaveLength(1);
+    expect(retryLines(second.logged)).toEqual([]);
+    expect(second.answer.modelId).toBe(spareModelId);
+  });
+
+  it("Retry-After съел весь запас пауз — повторов без паузы нет, сразу к запасной", async () => {
+    const error = () =>
+      new APICallError({ message: "ответ 429", url: "https://provider.test/v1", requestBodyValues: {}, statusCode: 429, responseBody: "slow down", responseHeaders: { "retry-after": "2" } });
+    const primary = failingWith(error);
+    const { answer, logged } = await onFakeClock(() => turn(catalogOf({ primary, spare: answering("Запасная") }), primary, { modelFallbackRetryDelaysMs: [1_000, 1_000, 1_000] }));
+    // 2 с из 3 с запаса, потом остаток 1 с меньше просьбы — переход; ни одной паузы 0.
+    expect(retryLines(logged).map(pauseOf)).toEqual([2_000]);
+    expect(primary.doStreamCalls).toHaveLength(2);
+    expect(answer.modelId).toBe(spareModelId);
+  });
+
+  it("с запасным провайдером: у основного — паузы providerFallback, у последнего провайдера модели — паузы modelFallback", async () => {
+    const primary = failingWith(busy503);
+    const backup = failingWith(busy503);
+    const spare = answering("Запасная");
+
+    const { answer } = await onFakeClock(() =>
+      turn(catalogOf({ primary, backup, spare }), primary, { providerFallback: { retryDelaysMs: [] }, modelFallbackRetryDelaysMs: [100, 100] }),
+    );
+
+    expect(primary.doStreamCalls).toHaveLength(1);
+    expect(backup.doStreamCalls).toHaveLength(3);
+    expect(answer.modelId).toBe(spareModelId);
   });
 });

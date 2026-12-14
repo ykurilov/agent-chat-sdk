@@ -51,11 +51,11 @@ describe("быстрый переход при сетевом сбое и 5xx", 
     expect(result.answer.providerId).toBe("mock-backup");
   });
 
-  it("длинный Retry-After не задерживает запасного: ограничен бюджетом быстрых повторов", async () => {
+  it("Retry-After длиннее запаса быстрых повторов — без повтора раньше срока, сразу к запасному", async () => {
     const error = new APICallError({ message: "busy", url: "https://primary.test", requestBodyValues: {}, statusCode: 503, responseHeaders: { "retry-after": "120" } });
     const result = await onFakeClock(() => scenario(error));
-    expect(result.primary.doStreamCalls).toHaveLength(2);
-    expect(result.backupMs).toBeLessThan(5_000);
+    expect(result.primary.doStreamCalls).toHaveLength(1);
+    expect(result.backupMs).toBeLessThan(250);
   });
 
   it.each([false, { byModel: { [mockModelId]: false }, retryDelaysMs: [] }] as const)("без доступного запасного — прежние три повтора (%j)", async (providerFallback) => {
@@ -93,7 +93,7 @@ describe("быстрый переход при сетевом сбое и 5xx", 
     expect(result.answer.error?.kind).toBe("overloaded");
   });
 
-  it.each([null, -1, "fast", [NaN], [Infinity], [-1], ["100"]].map((retryDelaysMs) => ({ retryDelaysMs })))("неверная настройка $retryDelaysMs отклоняется при создании службы", ({ retryDelaysMs }) => {
+  it.each([null, -1, "fast", [NaN], [Infinity], [-1], ["100"], [60_001], [60_000, 60_000, 1], Object.assign(new Array(3), { 0: 1, 2: 2 }), Array(11).fill(0)].map((retryDelaysMs) => ({ retryDelaysMs })))("неверная настройка $retryDelaysMs отклоняется при создании службы", ({ retryDelaysMs }) => {
     const catalog = mockCatalog({ mock: new MockLanguageModelV4() });
     expect(() => checkProviderFallback({ retryDelaysMs } as never, catalog)).toThrow(/providerFallback.retryDelaysMs/);
   });

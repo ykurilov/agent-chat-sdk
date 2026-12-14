@@ -190,6 +190,70 @@ describe("runAgentTurn", () => {
     expect(chunks.at(-2)).toMatchObject({ type: "message-metadata", messageMetadata: { status: "stopped" } });
   });
 
+  it("«Стоп» посреди рассуждения: рассуждение закрыто в потоке и в записи, время — до остановки", async () => {
+    const storage = await storageWithQuestion();
+    const abort = new AbortController();
+    const stream = startTurn(
+      storage,
+      mockModel(
+        ({ abortSignal }) =>
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(streamStart);
+              controller.enqueue({ type: "reasoning-start", id: "reasoning-0" });
+              controller.enqueue({ type: "reasoning-delta", id: "reasoning-0", delta: "Собираю экран" });
+              abortSignal?.addEventListener("abort", () => controller.error(abortSignal.reason));
+            },
+          }),
+      ),
+      { abortSignal: abort.signal },
+    );
+    const chunks: UIMessageChunk[] = [];
+    for await (const chunk of stream) {
+      chunks.push(chunk);
+      if (chunk.type === "reasoning-delta") abort.abort();
+    }
+
+    const answer = await savedAnswer(storage);
+    expect(answer?.status).toBe("stopped");
+    expect(answer?.parts.filter((part) => part.type === "reasoning")).toMatchObject([{ text: "Собираю экран", state: "done" }]);
+    expect(answer?.reasoningDurationsMs?.["0"]).toEqual(expect.any(Number));
+    const ended = chunks.findIndex((chunk) => chunk.type === "reasoning-end");
+    const final = chunks.findIndex((chunk) => chunk.type === "message-metadata" && chunk.messageMetadata && (chunk.messageMetadata as { status?: string }).status === "stopped");
+    expect(ended).toBeGreaterThan(-1);
+    expect(ended).toBeLessThan(final);
+  });
+
+  it("сбой посреди рассуждения и текста: обе части закрыты в потоке до итога", async () => {
+    const storage = await storageWithQuestion();
+    const chunks = await readAll(
+      startTurn(
+        storage,
+        mockModel(
+          () =>
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(streamStart);
+                controller.enqueue({ type: "reasoning-start", id: "reasoning-0" });
+                controller.enqueue({ type: "reasoning-delta", id: "reasoning-0", delta: "думаю" });
+                controller.enqueue({ type: "text-start", id: "txt-0" });
+                controller.enqueue({ type: "text-delta", id: "txt-0", delta: "Нача" });
+                controller.enqueue({ type: "error", error: Object.assign(new Error("Invalid API key"), { statusCode: 401 }) });
+                controller.close();
+              },
+            }),
+        ),
+      ),
+    );
+    const answer = await savedAnswer(storage);
+    expect(answer?.status).toBe("error");
+    for (const type of ["reasoning", "text"]) {
+      expect(answer?.parts.find((part) => part.type === type)).toMatchObject({ state: "done" });
+    }
+    const closing = chunks.filter((chunk) => chunk.type === "reasoning-end" || chunk.type === "text-end");
+    expect(closing.map((chunk) => chunk.type).sort()).toEqual(["reasoning-end", "text-end"]);
+  });
+
   it("ответ из одних рассуждений — complete без текстовых частей", async () => {
     const storage = await storageWithQuestion();
     await readAll(

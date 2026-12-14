@@ -1,3 +1,4 @@
+import { sameReadParts, withOpenPartsClosed } from "../conversation/open-parts";
 import type { ModelChoice } from "../models/model-choice";
 import { assertWellFormedMemoryNote } from "../memory/long-term-memory";
 import type { MemoryNote, MemoryNoteInput } from "../memory/long-term-memory";
@@ -13,7 +14,6 @@ import {
   ChatTurnLeaseLostError,
   MessageAlreadyFinishedError,
   MessageNotAwaitingError,
-  sameMessageParts,
   silenceBoundaryByLocalClock,
 } from "./chat-storage";
 import { assertChatDataFilter, chatDataFields, chatDataMatches, chatDataOfInput, mergeChatData } from "./chat-data";
@@ -103,7 +103,7 @@ export function createTransientChatStorage(snapshot?: InMemoryChatSnapshot): Tra
 
   /** Сообщение для чтения: копия, `voiceCut` — `null`, если не задан. */
   function readable(message: StoredMessage): StoredMessage {
-    const copy = structuredClone(message);
+    const copy = withOpenPartsClosed(structuredClone(message));
     return { ...copy, voiceCut: copy.voiceCut ?? null };
   }
 
@@ -384,7 +384,7 @@ export function createTransientChatStorage(snapshot?: InMemoryChatSnapshot): Tra
       const message = streamingMessage(messageId);
       assertTurnHolder(message.chatId, final.expectedTurnHolder, messageId);
       const { expectedTurnHolder: _holder, ...stored } = structuredClone(final);
-      messages.set(messageId, { ...message, ...stored });
+      messages.set(messageId, withOpenPartsClosed({ ...message, ...stored }));
       if (final.afterTurn === "pending") aliveAt.set(messageId, aliveAtByLocalClock("now"));
     },
 
@@ -393,7 +393,7 @@ export function createTransientChatStorage(snapshot?: InMemoryChatSnapshot): Tra
       if (!message) throw new Error(`Сообщения ${messageId} нет`);
       if (message.status !== "awaiting_approval") throw new MessageNotAwaitingError(messageId);
       assertTurnHolder(message.chatId, patch.expectedTurnHolder, messageId);
-      if (patch.expectedParts && !sameMessageParts(message.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
+      if (patch.expectedParts && !sameReadParts(message.parts, patch.expectedParts)) throw new MessageNotAwaitingError(messageId);
       messages.set(messageId, {
         ...message,
         parts: structuredClone(patch.parts),
@@ -404,7 +404,7 @@ export function createTransientChatStorage(snapshot?: InMemoryChatSnapshot): Tra
 
     async replaceFinishedMessageParts(messageId, { expectedParts, parts }) {
       const message = messages.get(messageId);
-      if (!message || message.status === "streaming" || !sameMessageParts(message.parts, expectedParts)) return false;
+      if (!message || message.status === "streaming" || !sameReadParts(message.parts, expectedParts)) return false;
       messages.set(messageId, { ...message, parts: structuredClone(parts) });
       return true;
     },

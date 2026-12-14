@@ -162,7 +162,9 @@ describe("«Повторить» продолжает ход (US2)", () => {
     await readAll(await service.retry("anna", "c1"));
     const history = await service.selectBranch("anna", "c1", "a1");
 
-    expect(history.messages.at(-1)).toMatchObject({ id: "a1", parts: original, metadata: { status: "error" } });
+    // Целиком, но законченным: недописанный текст оборванного ответа не «идёт».
+    const ended = original.map((part) => (part.type === "text" ? { ...part, state: "done" } : part));
+    expect(history.messages.at(-1)).toMatchObject({ id: "a1", parts: ended, metadata: { status: "error" } });
   });
 
   it("поток /retry начинается с копии: клиент видит оба вызова до первого куска модели (FR-025)", async () => {

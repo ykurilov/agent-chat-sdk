@@ -11,7 +11,8 @@ const answer = (text: string, state: "done" | "streaming" = "done"): HistoryMess
   id: "a1",
   role: "assistant",
   parts: [{ type: "text", text, state }],
-  metadata: { status: "complete" },
+  // Недописанный текст бывает только у идущего ответа: у законченного он законченный (экран не верит `streaming`).
+  metadata: { status: state === "streaming" ? "streaming" : "complete" },
 });
 
 const question: HistoryMessage = {

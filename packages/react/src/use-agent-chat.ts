@@ -1,6 +1,8 @@
 import { usePageRequestLifetime } from "./liveness/page-request-lifetime";
 import { anySignal } from "./liveness/any-signal";
 import type { FeedChange, FeedChangeKind, HistoryView } from "./history-view";
+import { closeEndedAnswerParts, createReasoningClock, lastLiveAt, observeLastAnswer } from "./ended-answer-parts";
+import type { ReasoningClock } from "./ended-answer-parts";
 import { closeStoppedToolCalls } from "./close-stopped-tool-calls";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -980,6 +982,15 @@ export function useAgentChat({
   // Шаг, начатый заново у другого провайдера (`data-step-reset`), не виден ни в ленте, ни в решениях хука: стёртое
   // убирается при выдаче, и правки ленты получают её уже без него.
   const shownMessages = useMemo(() => withoutResetMessages(chat.messages), [chat.messages]);
+  // Часы рассуждений идущего ответа: «Стоп» и обрыв ставят время рассуждения до конца (`closeEndedAnswerParts`).
+  const reasoningClock = useRef<ReasoningClock>(createReasoningClock());
+  // Идёт подключение к ходу, начатому без вкладки (перезагрузка, другая вкладка): поток повторяет ответ с начала.
+  const joiningRunningTurn = useRef(false);
+  useEffect(() => {
+    const shown = shownMessages.at(-1);
+    const fromHistory = shown !== undefined && (joiningRunningTurn.current || (origin.current?.messages.some((message) => message.id === shown.id) ?? false));
+    observeLastAnswer(reasoningClock.current, chat.messages.at(-1), shown, { live: status === "streaming", fromHistory, now: Date.now() });
+  }, [chat.messages, shownMessages, status]);
   const setChatMessages = chat.setMessages;
   const setMessages = useCallback(
     (update: AgentChatMessage[] | ((current: AgentChatMessage[]) => AgentChatMessage[])) =>
@@ -1088,11 +1099,14 @@ export function useAgentChat({
         resumeProbe.current = probe;
         signal.addEventListener("abort", () => probe.settle("failed"), { once: true });
         lastError.current = null;
+        joiningRunningTurn.current = true;
         // Поток закрылся, не дав знать о себе: без ошибки — подключение было, с ошибкой — нет.
-        void resumeStream().then(
-          () => probe.settle(lastError.current ? "failed" : "streaming"),
-          () => probe.settle("failed"),
-        );
+        void resumeStream()
+          .finally(() => (joiningRunningTurn.current = false))
+          .then(
+            () => probe.settle(lastError.current ? "failed" : "streaming"),
+            () => probe.settle("failed"),
+          );
       }),
     [resumeStream],
   );
@@ -1174,7 +1188,7 @@ export function useAgentChat({
     setMessages((current) => {
       const last = current.at(-1);
       if (last?.role === "assistant") {
-        return isFinalStatus(last.metadata?.status) ? current : withLastAnswerStatus(current, "interrupted");
+        return isFinalStatus(last.metadata?.status) ? current : withLastAnswerStatus(current, "interrupted", reasoningClock.current);
       }
       return replaced ? [...current, replaced] : current;
     });
@@ -1491,7 +1505,7 @@ export function useAgentChat({
       () => {
         if (Date.now() >= giveUpAt) {
           setDetachedSince(null);
-          setMessages((current) => (isFinalStatus(lastAnswerStatus(current)) ? current : withLastAnswerStatus(current, "interrupted")));
+          setMessages((current) => (isFinalStatus(lastAnswerStatus(current)) ? current : withLastAnswerStatus(current, "interrupted", reasoningClock.current)));
           return;
         }
         void refreshFromServer(signal, { unlessFeedChanged: true }).finally(() => {
@@ -1998,7 +2012,7 @@ export function useAgentChat({
         await postStop(request, chatUrl, turnRequestId, settingsRef.current.requestTimeoutMs);
         if (lifetime.aborted) return;
         await stopChat();
-        if (!lifetime.aborted) setMessages((messages) => markLastAnswerStopped(messages));
+        if (!lifetime.aborted) setMessages((messages) => markLastAnswerStopped(messages, reasoningClock.current));
       })().finally(() => {
         if (stopping.current?.value === stopped) stopping.current = null;
       });
@@ -2530,15 +2544,20 @@ function isRetryableAnswer(message: AgentChatMessage | undefined): boolean {
   return status === "complete" && messageText(message).trim().length === 0;
 }
 
-function withLastAnswerStatus(messages: AgentChatMessage[], status: AnswerStatus): AgentChatMessage[] {
+/**
+ * Ответ кончился на экране со статусом `status`: недописанные текст и рассуждения закрыты. Время рассуждения — до «Стопа»,
+ * а у оборванного — до последнего живого куска: ожидание после обрыва рассуждением не было.
+ */
+function withLastAnswerStatus(messages: AgentChatMessage[], status: AnswerStatus, clock: ReasoningClock): AgentChatMessage[] {
   const last = messages.at(-1);
   if (last?.role !== "assistant") return messages;
-  return [...messages.slice(0, -1), { ...last, metadata: { ...last.metadata, status } }];
+  const ended = closeEndedAnswerParts(last, clock, status === "stopped" ? Date.now() : lastLiveAt(clock, last.id));
+  return [...messages.slice(0, -1), { ...ended, metadata: { ...ended.metadata, status } }];
 }
 
 /** «Стоп»: ответ помечен остановленным, а вызовы без результата закрыты так же, как их закроет сервер. */
-function stoppedAnswer(messages: AgentChatMessage[]): AgentChatMessage[] {
-  const stopped = withLastAnswerStatus(messages, "stopped");
+function stoppedAnswer(messages: AgentChatMessage[], clock: ReasoningClock): AgentChatMessage[] {
+  const stopped = withLastAnswerStatus(messages, "stopped", clock);
   const last = stopped.at(-1);
   return last?.role === "assistant" ? [...stopped.slice(0, -1), { ...last, parts: closeStoppedToolCalls(last.parts) }] : stopped;
 }
@@ -2552,7 +2571,7 @@ function isEmptyAnswer(message: AgentChatMessage): boolean {
 }
 
 /** Итог «stopped» мог прийти раньше «Стопа» на экране, а закрывающих кусков вызовов в потоке нет: их закрываем и тогда. */
-function markLastAnswerStopped(messages: AgentChatMessage[]): AgentChatMessage[] {
+function markLastAnswerStopped(messages: AgentChatMessage[], clock: ReasoningClock): AgentChatMessage[] {
   const status = lastAnswerStatus(messages);
-  return isFinalStatus(status) && status !== "stopped" ? messages : stoppedAnswer(messages);
+  return isFinalStatus(status) && status !== "stopped" ? messages : stoppedAnswer(messages, clock);
 }

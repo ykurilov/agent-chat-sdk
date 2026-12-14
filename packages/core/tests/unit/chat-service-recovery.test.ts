@@ -60,14 +60,14 @@ describe("служба чата: восстановление после пер�
     expect(second?.status).toBe("interrupted");
   });
 
-  it("написанные части, длительности рассуждений и модель не трогает", async () => {
+  it("написанные части, длительности рассуждений и модель не трогает, недописанное закрывает", async () => {
     const { storage, service } = await setup();
     const before = answer("a1", "c1", "streaming", "Написанная часть");
     await storage.insertMessage(before);
 
     await service.recoverInterruptedAnswers();
     const [after] = await storage.listMessages("c1");
-    expect(after).toEqual({ ...before, status: "interrupted" });
+    expect(after).toEqual({ ...before, status: "interrupted", parts: [{ type: "text", text: "Написанная часть", state: "done" }] });
   });
 
   it("для уже законченных ответов ничего не делает", async () => {

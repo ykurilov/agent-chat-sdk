@@ -296,6 +296,69 @@ export function describeChatStorageContract(
       expect(saved?.parts).toEqual([{ type: "text", text: "часть", state: "done" }]);
     });
 
+    it("finishMessage закрывает открытые рассуждение и текст: законченный ответ не хранит «идущих» частей", async () => {
+      const storage = await storageWithChat();
+      await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));
+      await storage.insertMessage(streamingAnswer("a1", "u1", "2099-01-01T00:00:01.000Z"));
+      await storage.updateStreamingMessage("a1", {
+        parts: [{ type: "step-start" }, { type: "reasoning", text: "Собираю экран", state: "streaming" }],
+      });
+      await storage.finishMessage("a1", {
+        status: "stopped",
+        parts: [
+          { type: "step-start" },
+          { type: "reasoning", text: "Собираю экран", state: "streaming" },
+          { type: "text", text: "Начал", state: "streaming" },
+          { type: "data-answer-reasoning", data: "high" },
+        ] as StoredMessage["parts"],
+      });
+      const expected = [
+        { type: "step-start" },
+        { type: "reasoning", text: "Собираю экран", state: "done" },
+        { type: "text", text: "Начал", state: "done" },
+        { type: "data-answer-reasoning", data: "high" },
+      ];
+      expect((await storage.getMessage("a1"))?.parts).toEqual(expected);
+      expect((await storage.listMessages(chatInput.id)).find((message) => message.id === "a1")?.parts).toEqual(expected);
+    });
+
+    it("старое сообщение stopped с рассуждением streaming читается законченным; идущий ответ — как записан", async () => {
+      const storage = await storageWithChat();
+      await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));
+      const open = [{ type: "reasoning", text: "Собираю экран", state: "streaming" }, { type: "text", text: "Начал", state: "streaming" }] as StoredMessage["parts"];
+      // Записано старой версией сервера: ответ остановлен, а части остались «идущими».
+      await storage.insertMessage({ ...streamingAnswer("a1", "u1", "2099-01-01T00:00:01.000Z"), status: "stopped", parts: open });
+      await storage.insertMessage({ ...streamingAnswer("a2", "a1", "2099-01-01T00:00:02.000Z"), parts: open });
+      const closed = [{ type: "reasoning", text: "Собираю экран", state: "done" }, { type: "text", text: "Начал", state: "done" }];
+      expect((await storage.getMessage("a1"))?.parts).toEqual(closed);
+      const listed = await storage.listMessages(chatInput.id);
+      expect(listed.find((message) => message.id === "a1")?.parts).toEqual(closed);
+      expect(listed.find((message) => message.id === "a2")?.parts).toEqual(open);
+      expect((await storage.getMessage("a2"))?.parts).toEqual(open);
+    });
+
+    it("старая запись с открытыми частями: прочитанные части проходят сверку expectedParts при замене и правке ждущего ответа", async () => {
+      const storage = await storageWithChat();
+      await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));
+      const open = [{ type: "reasoning", text: "Собираю экран", state: "streaming" }, { type: "text", text: "Начал", state: "streaming" }] as StoredMessage["parts"];
+      await storage.insertMessage({ ...streamingAnswer("a1", "u1", "2099-01-01T00:00:01.000Z"), status: "stopped", parts: open });
+      await storage.insertMessage({ ...streamingAnswer("a2", "a1", "2099-01-01T00:00:02.000Z"), status: "awaiting_approval", parts: open });
+
+      // Замена частей готового сообщения необязательна: у хранилища без неё проверяется только правка ждущего.
+      if (storage.replaceFinishedMessageParts) {
+        const stopped = (await storage.getMessage("a1"))!;
+        const marked = [...stopped.parts, { type: "text", text: "Поправка", state: "done" }] as StoredMessage["parts"];
+        expect(await storage.replaceFinishedMessageParts("a1", { expectedParts: stopped.parts, parts: marked })).toBe(true);
+        expect((await storage.getMessage("a1"))?.parts).toEqual(marked);
+      }
+
+      // Ход у ждущего подтверждения не закончен: части читаются как записаны и сверка проходит.
+      const awaiting = (await storage.getMessage("a2"))!;
+      expect(awaiting.parts).toEqual(open);
+      await storage.updateAwaitingMessage("a2", { parts: [], status: "complete", expectedParts: awaiting.parts });
+      expect((await storage.getMessage("a2"))?.status).toBe("complete");
+    });
+
     it("finishMessage хранит подробности сбоя провайдера (error.details) и отдаёт их как есть", async () => {
       const storage = await storageWithChat();
       await storage.insertMessage(userMessage("u1", "2099-01-01T00:00:00.000Z"));

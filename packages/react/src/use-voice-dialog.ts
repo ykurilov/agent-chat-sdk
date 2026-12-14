@@ -138,7 +138,7 @@ export function useVoiceDialog({ engine, chatId, chat, videos }: UseVoiceDialogO
   useEffect(() => {
     if (!active.current) return;
     const last = chat.messages.at(-1);
-    const now = last?.role === "assistant" ? activeWork(last) : new Map<number, ActiveWork>();
+    const now = last?.role === "assistant" ? activeWork(last, chat.busy) : new Map<number, ActiveWork>();
     const known = announced.current;
     for (const [messageId, parts] of [...known]) {
       for (const [partIndex, work] of [...parts]) {
@@ -156,7 +156,7 @@ export function useVoiceDialog({ engine, chatId, chat, videos }: UseVoiceDialogO
       emitActivity({ messageId: last.id, partIndex, kind: work.kind, ...(work.toolName && { toolName: work.toolName }), phase: "start" });
     }
     if (parts.size > 0) known.set(last.id, parts);
-  }, [chat.messages, emitActivity]);
+  }, [chat.busy, chat.messages, emitActivity]);
 
   // Конец ответа — момент, когда чат перестал быть занятым; идёт после последнего приращения текста.
   const wasBusy = useRef(chat.busy);
@@ -203,7 +203,7 @@ export function useVoiceDialog({ engine, chatId, chat, videos }: UseVoiceDialogO
       const id = ++generation.current;
       active.current = true;
       delivered.current = snapshotOf(chatRef.current.messages);
-      announced.current = quietWork(chatRef.current.messages);
+      announced.current = quietWork(chatRef.current.messages, chatRef.current.busy);
       spokenWidgets.current = new Set([...waitingWidgets(chatRef.current.messages.at(-1))].map(([, call]) => call.toolCallId));
       spokenVideos.current = new Set(shownVideos(chatRef.current.messages.at(-1), videosRef.current).values());
       setEngineView({ state: "connecting", speechAvailable: true, onToggle: () => {} });
@@ -231,12 +231,15 @@ export function useVoiceDialog({ engine, chatId, chat, videos }: UseVoiceDialogO
   }, [engine, engineView, toggle]);
 }
 
-/** Части ответа, где модель работает сейчас: размышление идёт или инструмент ещё без результата. */
-function activeWork(message: AgentChatMessage): Map<number, ActiveWork> {
+/**
+ * Части ответа, где модель работает сейчас: размышление идёт или инструмент ещё без результата. Размышление живое,
+ * только пока идёт сам ответ (`answerLive`), как на экране: остановленный ответ мог сохранить его «идущим».
+ */
+function activeWork(message: AgentChatMessage, answerLive: boolean): Map<number, ActiveWork> {
   const work = new Map<number, ActiveWork>();
   message.parts.forEach((part, partIndex) => {
     if (part.type === "reasoning") {
-      if (part.state === "streaming") work.set(partIndex, { kind: "reasoning" });
+      if (answerLive && part.state === "streaming") work.set(partIndex, { kind: "reasoning" });
     } else if (isToolUIPart(part)) {
       // Ждущее подтверждения или отклонённое — не работа модели; «подтвердили» — инструмент вот-вот пойдёт.
       const running = part.state === "input-streaming" || part.state === "input-available" || part.state === "approval-responded" || (part.state === "output-available" && part.preliminary === true);
@@ -253,11 +256,11 @@ const endOf = (work: ActiveWork): Pick<AssistantActivity, "kind" | "phase"> & Pi
 });
 
 /** Что шло в последнем ответе в момент включения режима: уже «объявлено», чтобы не считаться началом. */
-function quietWork(messages: readonly AgentChatMessage[]): Map<string, Map<number, AnnouncedWork>> {
+function quietWork(messages: readonly AgentChatMessage[], busy: boolean): Map<string, Map<number, AnnouncedWork>> {
   const last = messages.at(-1);
   const known = new Map<string, Map<number, AnnouncedWork>>();
   if (last?.role !== "assistant") return known;
-  const work = activeWork(last);
+  const work = activeWork(last, busy);
   if (work.size > 0) known.set(last.id, new Map([...work].map(([index, item]) => [index, { ...item, quiet: true }])));
   return known;
 }

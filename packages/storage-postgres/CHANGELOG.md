@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-storage-postgres
 
+## 0.125.0
+
+### Patch Changes
+
+- 8880fcb: Повторы основной модели перед запасной; закрытие частей ответа после «Стоп», сбоя и обрыва.
+- Updated dependencies [8880fcb]
+  - @ykurilov/agent-chat-core@0.125.0
+
 ## 0.124.2
 
 ### Patch Changes

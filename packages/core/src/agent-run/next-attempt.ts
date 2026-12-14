@@ -1,4 +1,5 @@
 import type { ModelCatalog } from "../models/model-catalog";
+import { checkRetryDelays } from "../provider-errors/retry-delays";
 import { AUTO_CONTINUES_PER_TURN, autoContinuePauseMs } from "./auto-continue";
 import { isAccessRefusal } from "../provider-errors/classify-provider-error";
 import { isProviderOutage } from "../provider-errors/provider-outages";
@@ -185,9 +186,7 @@ export function checkProviderFallback(setting: ProviderFallbackSetting | undefin
     throw new TypeError("providerFallback: ждём false или объект { byModel }");
   }
   const { byModel, onSilence, scope, maxSwitches, retryDelaysMs } = setting;
-  if (retryDelaysMs !== undefined && (!Array.isArray(retryDelaysMs) || retryDelaysMs.some((delay) => typeof delay !== "number" || !Number.isFinite(delay) || delay < 0))) {
-    throw new TypeError("providerFallback.retryDelaysMs: ждём массив конечных чисел от нуля (мс), [] — без повторов");
-  }
+  checkRetryDelays(retryDelaysMs, "providerFallback.retryDelaysMs");
   if (onSilence !== undefined && onSilence !== "continue" && onSilence !== "restart-step-on-next") {
     throw new TypeError(`providerFallback.onSilence: ждём "continue" или "restart-step-on-next", пришло ${JSON.stringify(onSilence)}`);
   }

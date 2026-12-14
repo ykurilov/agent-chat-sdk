@@ -93,7 +93,10 @@ export interface TransientRetryContext {
   onFirstChunkSilence?: () => void;
   /** Модель начала отвечать: счёт молчаний подряд у хода сбрасывается. */
   onFirstChunk?: () => void;
-  /** Паузы повторов, пока есть запасной; undefined — прежние 1/3/6 с. Молчание сохраняет свою политику. */
+  /**
+   * Паузы повторов, пока есть запасной провайдер или модель; undefined — прежние 1/3/6 с. Молчание сохраняет свою
+   * политику. `retry-after` длиннее оставшегося запаса этих пауз — повторов больше нет, ход сразу переходит.
+   */
   retryDelaysMs?: () => readonly number[] | undefined;
 }
 
@@ -125,15 +128,23 @@ export function createTransientRetryMiddleware(context: TransientRetryContext = 
       try {
         return await attemptOnce();
       } catch (error) {
-        const delays = !answerStarted && !isTimeoutError(error) ? context.retryDelaysMs?.() ?? RETRY_DELAYS_MS : RETRY_DELAYS_MS;
+        // Паузы хода — пока есть куда перейти (запасной провайдер или модель); иначе свои.
+        const fallbackDelays = !answerStarted && !isTimeoutError(error) ? context.retryDelaysMs?.() : undefined;
+        const delays = fallbackDelays ?? RETRY_DELAYS_MS;
         const delay = delays[attempt];
         if (isTimeoutError(error)) {
           silences++;
           if (error instanceof FirstChunkTimeoutError) context.onFirstChunkSilence?.();
         }
         if (abortSignal?.aborted || delay === undefined || !isTransient(error) || silences >= silenceAttempts()) throw error;
-        const remainingMs = Math.max(0, delays.reduce((sum, value) => sum + value, 0) - waitedMs);
-        const pauseMs = requestedPauseMs(error, remainingMs, now()) ?? Math.round(Math.min(delay * (1 + random() * RETRY_JITTER), remainingMs));
+        const budgetMs = delays.reduce((sum, value) => sum + value, 0);
+        const remainingMs = Math.max(0, budgetMs - waitedMs);
+        // Запас пауз съеден (долгим `retry-after`): повтор без паузы лишь снова стукнет в занятого — повторов больше нет.
+        if (budgetMs > 0 && remainingMs === 0) throw error;
+        const requestedMs = requestedRetryMs(error, now());
+        // Провайдер просит ждать дольше запаса, а перейти есть куда: раньше срока не стучим — сразу переход.
+        if (fallbackDelays !== undefined && requestedMs !== undefined && requestedMs > remainingMs) throw error;
+        const pauseMs = requestedMs !== undefined && requestedMs <= remainingMs ? requestedMs : Math.round(Math.min(delay * (1 + random() * RETRY_JITTER), remainingMs));
         context.logError?.(retryLine(context, attempt + 2, error, pauseMs), error);
         await pause(pauseMs, abortSignal);
         waitedMs += pauseMs;
@@ -161,12 +172,6 @@ function retryLine(context: TransientRetryContext, attempt: number, error: unkno
   const status = errorStatusCode(error);
   const reason = status !== undefined ? `код=${status}` : `имя=${errorName(error) ?? "нет"}`;
   return `[повтор] чат=${context.chatId ?? "нет"} модель=${context.modelId ?? "нет"} провайдер=${context.providerId ?? "нет"} попытка=${attempt} ${reason} пауза=${Math.round(pauseMs)}мс`;
-}
-
-/** Срок провайдера из `retry-after-ms` или `retry-after`, если он влезает в оставшийся запас; иначе — нет. */
-function requestedPauseMs(error: unknown, remainingMs: number, nowMs: number): number | undefined {
-  const requestedMs = requestedRetryMs(error, nowMs);
-  return requestedMs === undefined || requestedMs > remainingMs ? undefined : requestedMs;
 }
 
 type OnSilence = (waited: "первый-кусок" | "следующий-кусок", timeoutMs: number) => void;

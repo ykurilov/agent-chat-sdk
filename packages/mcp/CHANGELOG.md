@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-mcp
 
+## 0.125.0
+
+### Patch Changes
+
+- Updated dependencies [8880fcb]
+  - @ykurilov/agent-chat-core@0.125.0
+  - @ykurilov/agent-chat-web-tools@0.125.0
+
 ## 0.124.2
 
 ### Patch Changes

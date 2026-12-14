@@ -79,7 +79,7 @@ import { checkedReplyText, createHeldReplyText, createReplyRewrite, createSeenTe
 import type { SeenTexts, TurnReplyChecks } from "./reply-checks";
 import { createSealedAnswerGuard, sealedAnswerEndsOnTool } from "./sealed-answer";
 import { erasableStepStart, STEP_RESET_PART_TYPE, STEPS_MAY_RESET_PART_TYPE } from "./step-reset";
-import { countsTowardModelPause, isModelRequestFailure, MODEL_FALLBACK_PART_TYPE, modelFallbackReason } from "./model-fallback";
+import { countsTowardModelPause, isModelRequestFailure, MODEL_FALLBACK_PART_TYPE, MODEL_FALLBACK_RETRY_DELAYS_MS, modelFallbackReason } from "./model-fallback";
 import type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelFallbackRoute } from "./model-fallback";
 import type { NextAttempt, ProviderFallbackSetting } from "./next-attempt";
 import { createRepairToolCall, describeToolInputRepair } from "./repair-tool-call";
@@ -404,6 +404,11 @@ export interface AgentTurnInput {
    * Держится до конца хода. Нет или пусто — перехода к другой модели нет.
    */
   modelFallback?: readonly ModelFallbackRoute[];
+  /**
+   * Паузы (мс) тихих повторов временного сбоя у последнего провайдера модели перед переходом к запасной модели
+   * (`modelFallback.retryDelaysMs`, уже выбранные для модели хода). Нет — `MODEL_FALLBACK_RETRY_DELAYS_MS`.
+   */
+  modelFallbackRetryDelaysMs?: readonly number[];
   /** Ход ушёл к запасной модели: учёт и тревога приложения. Сбой обработчика ход не ломает — строка в журнал. */
   onModelFallback?: (event: ModelFallbackEvent) => void | Promise<void>;
   /** Сроки ответа серверных инструментов по имени, уже проверенные. Нет — 120 с всем. */
@@ -958,8 +963,14 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             onFirstChunk: () => {
               firstChunkSilences = 0;
             },
+            // Паузы повторов, пока ответ не начался: есть запасной провайдер — его короткие, дальше только запасная модель —
+            // её, чтобы короткий сбой не уводил ход к другой модели и не стоил кэша. Иначе — прежние 1/3/6 с.
             retryDelaysMs: () =>
-              fallbackReady() || (!contentSeen && modelFallbackReady()) ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS : undefined,
+              fallbackReady()
+                ? (input.providerFallback || {}).retryDelaysMs ?? FALLBACK_RETRY_DELAYS_MS
+                : !contentSeen && modelFallbackReady()
+                  ? input.modelFallbackRetryDelaysMs ?? MODEL_FALLBACK_RETRY_DELAYS_MS
+                  : undefined,
             ...(silenceSwitch.scope === "step" &&
               switchedBySilence && {
                 backToPrimary: () => {
@@ -1230,6 +1241,9 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     }
     // Ход кончился, пока начало продолжения придержано швом: оно не теряется.
     for (const chunk of seam.flush()) emitNow(chunk);
+    // «Стоп», сбой и срок хода обрывают поток модели без `reasoning-end` и `text-end`: недописанное закрывается здесь,
+    // как при переходе к запасной модели. Клиент и запись видят законченные части, время рассуждения — до этого мига.
+    for (const chunk of openParts.closingChunks()) emitNow(chunk);
     // История не прочиталась: поток всё равно открывается куском start с id ответа.
     if (!started) emit({ type: "start", messageId, messageMetadata: { modelId: input.modelId, providerId: input.providerId, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }) } });
     // В шаге ждёт один виджет: лишние ждущие вызовы закрываются ошибкой — клиент и запись видят одно и то же (FR-003).
