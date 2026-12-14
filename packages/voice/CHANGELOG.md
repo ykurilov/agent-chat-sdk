@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-voice
 
+## 0.124.2
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.124.2
+
 ## 0.124.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-react
 
+## 0.124.2
+
+### Patch Changes
+
+- 5934035: Строка «думает» после ответа на виджет.
+
 ## 0.124.1
 
 No changes in this release.

@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-flows
 
+## 0.124.2
+
+### Patch Changes
+
+- Updated dependencies [5934035]
+  - @ykurilov/agent-chat-react@0.124.2
+  - @ykurilov/agent-chat-core@0.124.2
+
 ## 0.124.1
 
 ### Patch Changes

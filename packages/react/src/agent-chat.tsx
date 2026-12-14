@@ -1489,13 +1489,21 @@ const AgentAnswer = memo(function AgentAnswer({
 const FINISHED_TOOL_STATES = new Set(["output-available", "output-error", "output-denied"]);
 
 /**
+ * Вызов закончен: есть результат. Отвеченный виджет, пока ход идёт, помечен «в пути» (`input-streaming` с ответом,
+ * use-widget-answer.ts) — он тоже закончен: человек ответил, работу виджет уже не показывает.
+ */
+function isFinishedCall(part: { state: string; output?: unknown }): boolean {
+  return FINISHED_TOOL_STATES.has(part.state) || (part.state === "input-streaming" && part.output !== undefined);
+}
+
+/**
  * Шаг ответа закончился на вызовах, и все они с результатом: модель уже думает над следующим шагом. Смотрит на части
  * после последней `step-start`; последняя заметная часть (без пустого текста и служебных `data-*`) — законченный вызов.
  */
 function toolsOfStepFinished(parts: AgentChatMessage["parts"]): boolean {
   const step = parts.slice(parts.findLastIndex((part) => part.type === "step-start") + 1);
   const tools = step.filter((part) => isToolUIPart(part));
-  if (tools.length === 0 || tools.some((part) => !FINISHED_TOOL_STATES.has(part.state))) return false;
+  if (tools.length === 0 || tools.some((part) => !isFinishedCall(part))) return false;
   const last = step.findLast(isNoticeablePart);
   return last !== undefined && isToolUIPart(last);
 }
@@ -1510,7 +1518,7 @@ function answerChangeMarkOf(parts: AgentChatMessage["parts"]): string {
 
 /** Работу видно и без строки шага: идёт вызов (в том числе ждёт человека) или пишется раздумье. */
 function workShowsItself(parts: AgentChatMessage["parts"]): boolean {
-  if (parts.some((part) => isToolUIPart(part) && !FINISHED_TOOL_STATES.has(part.state))) return true;
+  if (parts.some((part) => isToolUIPart(part) && !isFinishedCall(part))) return true;
   const last = parts.findLast(isNoticeablePart);
   return last?.type === "reasoning" && last.state === "streaming";
 }

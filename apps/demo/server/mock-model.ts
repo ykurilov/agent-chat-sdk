@@ -62,6 +62,7 @@ import { externalAgentStream, isExternalAgentQuestion } from "./mock-external-ag
  * Итог хода: «… на зачёт» — ответ «Работа принята: зачёт.», по нему хук демо `afterTurn` даёт событие `lesson_passed`.
  * Шаг молчит (договор скина 42): «молчаливый шаг» — вызов `current_time` после 4 с ожидания, затем шаг молчит 60 с и отвечает.
  * «пауза перед вызовом» — текст «Сейчас узнаю время.», 20 с тишины, затем вызов `current_time` и ответ.
+ * «спроси и помолчи» — вопрос виджетом `ask_choice`, после ответа на него 20 с тишины, затем ответ «Ответ получен, готово.».
  * В модуль не входит.
  */
 
@@ -826,6 +827,39 @@ function quietBeforeCallStream(toolResults: number, abortSignal: AbortSignal | u
   });
 }
 
+/** Сколько модель молчит после ответа на виджет «спроси и помолчи». */
+export const QUIET_AFTER_WIDGET_MS = 20_000;
+
+/**
+ * «спроси и помолчи» (договор скина 42): вопрос виджетом, после ответа человека ход продолжается и шаг молчит
+ * QUIET_AFTER_WIDGET_MS — ни рассуждений, ни текста. Отвеченный виджет работу уже не показывает: под ним строка «думает».
+ */
+function quietAfterWidgetStream(toolResults: number, abortSignal: AbortSignal | undefined): ReadableStream<LanguageModelV4StreamPart> {
+  const withoutReasoning = (parts: LanguageModelV4StreamPart[]) => parts.filter((part) => !part.type.startsWith("reasoning-"));
+  if (toolResults === 0) {
+    return simulateReadableStream({
+      chunks: withoutReasoning(toolCallStep("", "ask_choice", { question: "Строим?", options: ["Строим!", "Поправить"] }, widgetCallId())),
+      initialDelayInMs: 300,
+      chunkDelayInMs: 45,
+    });
+  }
+  const answer = withoutReasoning(answerStep("", "Ответ получен, готово.")).filter((part) => part.type !== "stream-start");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new ReadableStream<LanguageModelV4StreamPart>({
+    start(controller) {
+      controller.enqueue({ type: "stream-start", warnings: [] });
+      timer = setTimeout(() => {
+        for (const part of answer) controller.enqueue(part);
+        controller.close();
+      }, QUIET_AFTER_WIDGET_MS);
+      abortSignal?.addEventListener("abort", () => clearTimeout(timer), { once: true });
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  });
+}
+
 /** Ответ на «Кто отвечает?»: пара и настройки рассуждений, как они пришли в запросе, — для проверки выбора в e2e. */
 function whoAnswers({ providerId, providerModelId }: DemoMockTarget, reasoning: unknown, providerOptions: unknown): string {
   return `Отвечает ${providerId}: ${providerModelId}. Настройки рассуждений: ${JSON.stringify({ reasoning, providerOptions })}`;
@@ -897,6 +931,8 @@ export function createDemoMockModel(target: DemoMockTarget): MockLanguageModelV4
         ? silentStepStream(toolResultsThisTurn(prompt))
         : /пауз[уа] перед вызовом/i.test(question)
         ? quietBeforeCallStream(toolResultsThisTurn(prompt), abortSignal)
+        : /спроси и помолчи/i.test(question)
+        ? quietAfterWidgetStream(toolResultsThisTurn(prompt), abortSignal)
         : simulateReadableStream({
             chunks: /оборвись посреди ответа/i.test(question)
               ? cutMidAnswerStep(continuing)

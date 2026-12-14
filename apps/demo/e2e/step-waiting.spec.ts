@@ -49,3 +49,29 @@ for (const skin of ["default", "tandem"] as const) {
     await expect(line).toHaveCount(0);
   });
 }
+
+/*
+ * Пауза после ответа на виджет: заглушка спрашивает виджетом, после ответа молчит 20 с и отвечает. Пока виджет ждёт
+ * человека — строки нет; ответ дан — под виджетом живая строка, время идёт; пришёл ответ — строки нет.
+ */
+for (const skin of ["default", "tandem"] as const) {
+  test(`${skin}: ответ на виджет и молчащий шаг — живая строка под виджетом`, async ({ page }) => {
+    await signIn(page, "Анна", "/", skin);
+    await send(page, "Спроси и помолчи");
+    const answer = lastAnswer(page);
+    const line = answer.locator("[data-step-waiting]");
+    const build = answer.getByRole("radio", { name: "Строим!", exact: true });
+
+    await expect(build).toBeVisible({ timeout: 15_000 });
+    await expect(answer).toHaveAttribute("data-status", "awaiting_approval");
+    await expect(line).toHaveCount(0);
+
+    await build.click();
+    await expect(line).toBeVisible({ timeout: 5_000 });
+    await expect(answer).toHaveAttribute("data-status", "streaming");
+    await expect.poll(async () => seconds(await line.textContent()), { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+
+    await expect(answer.getByText("Ответ получен, готово.")).toBeVisible({ timeout: 30_000 });
+    await expect(line).toHaveCount(0);
+  });
+}

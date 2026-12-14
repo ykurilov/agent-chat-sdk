@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-mcp
 
+## 0.124.2
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.124.2
+  - @ykurilov/agent-chat-web-tools@0.124.2
+
 ## 0.124.1
 
 ### Patch Changes
