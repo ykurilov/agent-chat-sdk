@@ -1,6 +1,6 @@
 import type { AgentNotice, PrepareTurn, TurnAction } from "@ykurilov/agent-chat-core";
 import { FLOW_STATE_KEY, type FlowRun, type FlowTouch, type Transition } from "../engine/flow-run";
-import { mapWithLostTarget, migrateRun } from "../engine/migrate-run";
+import { applyMigrateChange } from "../engine/migrate-run";
 import { noteAgentAnswer, noteHumanMessage, withNudgeStep, withoutUndeliveredTouch } from "../engine/run-updates";
 import { advance, chainLimitMessage, currentRun, pendingEvent, transitionNotice, withReopen, type ChatFlowRun, type FlowRuntime } from "./flow-events";
 import type { PendingFlowChange } from "../store/flow-store";
@@ -123,14 +123,18 @@ export function flowPrepareTurn(runtime: FlowRuntime, appTimeZone: () => string 
         run = withoutDecision;
         if (allowed) run = await step(run, pendingEvent(decision.transition, timeZone));
       }
-      for (const change of ended ? [] : pending) {
+      // Записи «перевод» идут по порядку; цепочка без хода между ними (a→b, затем b→c) проходится целиком.
+      let carried: string | null = null;
+      for (const [index, change] of (ended ? [] : pending).entries()) {
         if (change.kind === "migrate") {
           // Версия в записи чата уже новая (`migrateBatch`): переводится только место в сценарии.
           const next = await runtime.chatFlow(ctx.ownerId, ctx.chatId);
           if (next) {
-            const { map, lost } = mapWithLostTarget(run, next.flow, change.map);
-            if (lost) runtime.logError(`[сценарий] чат=${ctx.chatId} состояния «${lost}» нет в версии ${next.versionId}, а цели для него не выбрано: чат переведён в «${map[lost]}»`);
-            run = { ...migrateRun(run, next.flow, map, now), answerId: previousAnswer } as ChatFlowRun;
+            const last = !pending.slice(index + 1).some((later) => later.kind === "migrate");
+            const result = applyMigrateChange(run, next.flow, change, now, { carried, last });
+            if (result.lost) runtime.logError(`[сценарий] чат=${ctx.chatId} состояния «${result.lost.state}» нет в версии ${next.versionId}, а цели для него не выбрано: чат переведён в «${result.lost.target}»`);
+            run = { ...result.run, answerId: previousAnswer } as ChatFlowRun;
+            carried = result.carried;
             pinned = next;
           }
         } else if (change.kind === "transition") {

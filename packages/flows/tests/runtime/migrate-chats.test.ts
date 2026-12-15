@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userTexts, systemOf } from "./flow-chat";
 import { flowChat, newChat, OWNER, runOf, say } from "./flow-chat";
 import { memoryFlowStore } from "../../src/store/memory";
-import { miniV1, miniV2 } from "./migrate-flows";
+import { miniV1, miniV2, miniV3 } from "./migrate-flows";
 
 beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-13T10:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -136,12 +136,84 @@ describe("T091 flow.migrateChats", () => {
     expect(chat.logError).toHaveBeenCalledWith(expect.stringContaining("«parked»"));
   });
 
-  it("карта для состояния, которое в новой версии есть, не меняет место чата", async () => {
+  it("состояние есть в новой версии и в карте — чаты из него уходят в цель; чаты других состояний остаются", async () => {
     const { chat, ids } = await threeChats();
-    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "done" }, flow: miniV2() });
+    chat.timers.reschedule.mockClear();
+    await expect(chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "done" }, flow: miniV2() })).resolves.toEqual({ moved: 3 });
+    expect(await chat.flow.chatsByState("mini")).toEqual([
+      { versionId: "v2", stateId: "done", chats: 2 },
+      { versionId: "v2", stateId: "waiting", chats: 1 },
+    ]);
+    // Таймер — по новому месту, как у чата из удалённого состояния.
+    const rescheduled = new Map(chat.timers.reschedule.mock.calls.map(([call]) => [call.chatId, call.run.state]));
+    expect(rescheduled).toEqual(new Map([[ids.first, "done"], [ids.second, "done"], [ids.parked, "waiting"]]));
+
+    // В начале следующего хода чат входит в цель: запись «перевод» в пути, остановленные часы не переносятся.
+    await say(chat.service, ids.first, "ещё");
+    await chat.flow.settled();
+    const run = await runOf(chat.service, ids.first);
+    expect(run?.state).toBe("done");
+    expect(run?.path.map((entry) => `${entry.state}:${entry.decidedBy}`)).toEqual(["intro:start", "work:event", "done:migrate"]);
+    expect((await chat.store.getChat(ids.first))?.pending).toEqual([]);
+  });
+
+  it("состояние есть в новой версии, но в карте его нет — чат остаётся на месте", async () => {
+    const { chat, ids } = await threeChats();
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting" }, flow: miniV2() });
     expect((await chat.store.getChat(ids.first))?.stateId).toBe("work");
     await say(chat.service, ids.first, "ещё");
     expect((await runOf(chat.service, ids.first))?.state).toBe("waiting");
+    expect((await runOf(chat.service, ids.first))?.path.map((entry) => entry.decidedBy)).toEqual(["start", "event", "event"]);
+  });
+
+  it("запись «то же состояние → то же» — чат на месте, перевод не пишет «перевод» в путь", async () => {
+    const { chat, ids } = await threeChats();
+    await expect(chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "work" }, flow: miniV2() })).resolves.toEqual({ moved: 3 });
+    await say(chat.service, ids.first, "ещё");
+    expect((await runOf(chat.service, ids.first))?.path.map((entry) => `${entry.state}:${entry.decidedBy}`)).toEqual(["intro:start", "work:event", "waiting:event"]);
+  });
+
+  it("цепочка переводов без хода между ними: нода из первой карты в третьей версии удалена — ход не падает, чат идёт по цепочке", async () => {
+    const { chat, ids } = await threeChats();
+    // v2: «Работа» → «Ожидание» (обе есть в v2). v3: «Ожидание» удалено, из неё — в «Готово». Чат между переводами хода не делал.
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "waiting" }, flow: miniV2() });
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v3", map: { waiting: "done" }, flow: miniV3() });
+    expect((await chat.store.getChat(ids.first))?.pending).toHaveLength(2);
+
+    await say(chat.service, ids.first, "ещё");
+    await chat.flow.settled();
+    const run = await runOf(chat.service, ids.first);
+    expect(run?.state).toBe("done");
+    expect(run?.path.at(-1)).toMatchObject({ state: "done", decidedBy: "migrate" });
+    expect((await chat.store.getChat(ids.first))?.pending).toEqual([]);
+  });
+
+  it("таймер считается и по висящим записям: висящее work→waiting и новый перевод waiting→done — таймер по «done»", async () => {
+    const { chat, ids } = await threeChats();
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "waiting" }, flow: miniV2() });
+    chat.timers.reschedule.mockClear();
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v3", map: { waiting: "done" }, flow: miniV3() });
+    const rescheduled = new Map(chat.timers.reschedule.mock.calls.map(([call]) => [call.chatId, call.run.state]));
+    expect(rescheduled.get(ids.first)).toBe("done");
+    expect(rescheduled.get(ids.parked)).toBe("done");
+  });
+
+  it("карта с записью для существующего состояния и целью, которой нет в новой версии, не отказывает: запись пропущена, остальные переведены", async () => {
+    const { chat, ids } = await threeChats();
+    await expect(chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "nowhere" }, flow: miniV2() })).resolves.toEqual({ moved: 3 });
+    expect((await chat.store.getChat(ids.first))?.stateId).toBe("work");
+    expect((await chat.store.getChat(ids.parked))?.stateId).toBe("waiting");
+  });
+
+  it("закончившиеся чаты (includeEnded): место меняется только из удалённого состояния, из существующего — остаётся", async () => {
+    const { chat, ids } = await threeChats();
+    await chat.store.endChat(ids.first, { reason: "final", at: new Date().toISOString() });
+    await chat.store.endChat(ids.parked, { reason: "final", at: new Date().toISOString() });
+    await chat.flow.migrateChats({ flowId: "mini", toVersionId: "v2", map: { parked: "waiting", work: "done" }, flow: miniV2(), includeEnded: true });
+    expect(await chat.store.getChat(ids.first)).toMatchObject({ versionId: "v2", stateId: "work" });
+    expect(await chat.store.getChat(ids.parked)).toMatchObject({ versionId: "v2", stateId: "waiting" });
+    // Живой чат того же состояния уходит по карте.
+    expect(await chat.store.getChat(ids.second)).toMatchObject({ versionId: "v2", stateId: "done" });
   });
 
   it("пачками: все чаты переведены, хранилище зовётся несколько раз", async () => {

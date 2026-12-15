@@ -497,6 +497,47 @@ export function describeFlowStoreContract(open: () => Promise<SharedFlowStores>)
           expect(await first.getChat(input.chatId)).toMatchObject({ versionId: "v3", stateId: "intro" });
         }));
 
+      it("карта действует на любое состояние чата — и на то, что есть в новой версии; чужие состояния и записи «в себя» не трогают чат", () =>
+        withStores(async ({ first }) => {
+          const moving = chatInput({ versionId: "v1", stateId: "soft" });
+          const staying = chatInput({ versionId: "v1", stateId: "intro" });
+          const same = chatInput({ versionId: "v1", stateId: "block" });
+          for (const input of [moving, staying, same]) await first.pinChat(input);
+          const map = { soft: "block", block: "block", offer: "intro" };
+          await first.migrateBatch({ flowId: "sales-review", toVersionId: "v2", map, limit: 10, at: at(1) });
+          expect(await first.getChat(moving.chatId)).toMatchObject({ versionId: "v2", stateId: "block" });
+          expect(await first.getChat(staying.chatId)).toMatchObject({ versionId: "v2", stateId: "intro" });
+          expect(await first.getChat(same.chatId)).toMatchObject({ versionId: "v2", stateId: "block" });
+          // Один шаг по карте: «block → block» не тянет чат дальше, цепочки не раскручиваются.
+          expect((await first.getChat(moving.chatId))?.pending).toEqual([{ kind: "migrate", key: expect.stringContaining("v2"), versionId: "v2", map, at: at(1) }]);
+        }));
+
+      it("шаг пачки ложится в запись «перевод»: откуда и куда; без шага — как раньше", () =>
+        withStores(async ({ first }) => {
+          const stepped = chatInput({ versionId: "v1", stateId: "soft" });
+          const plain = chatInput({ versionId: "v1", stateId: "intro" });
+          await first.pinChat(stepped);
+          await first.pinChat(plain);
+          await first.migrateBatch({ flowId: "sales-review", toVersionId: "v2", map: { soft: "block" }, chatIds: [stepped.chatId], step: { from: "soft", to: "block" }, limit: 10, at: at(1) });
+          await first.migrateBatch({ flowId: "sales-review", toVersionId: "v2", map: { soft: "block" }, chatIds: [plain.chatId], limit: 10, at: at(1) });
+          expect((await first.getChat(stepped.chatId))?.pending).toEqual([
+            { kind: "migrate", key: expect.stringContaining("v2"), versionId: "v2", map: { soft: "block" }, at: at(1), from: "soft", to: "block" },
+          ]);
+          expect((await first.getChat(plain.chatId))?.pending).toEqual([{ kind: "migrate", key: expect.stringContaining("v2"), versionId: "v2", map: { soft: "block" }, at: at(1) }]);
+        }));
+
+      it("пачка с шагом переводит только чаты, что всё ещё стоят в step.from (чат сменил место после отбора — не трогаем)", () =>
+        withStores(async ({ first, second }) => {
+          const still = chatInput({ versionId: "v1", stateId: "soft" });
+          const moved = chatInput({ versionId: "v1", stateId: "soft" });
+          for (const input of [still, moved]) await first.pinChat(input);
+          await first.updateChat(moved.chatId, { stateId: "intro" }, at(1));
+          const batch = { flowId: "sales-review", toVersionId: "v2", map: { soft: "block" }, step: { from: "soft", to: "block" }, limit: 10, at: at(2) };
+          expect((await second.migrateBatch(batch)).moved).toEqual([still.chatId]);
+          expect(await first.getChat(still.chatId)).toMatchObject({ versionId: "v2", stateId: "block" });
+          expect(await first.getChat(moved.chatId)).toMatchObject({ versionId: "v1", stateId: "intro", pending: [] });
+        }));
+
       it("список чатов сценария: без чатов версии `exceptVersionId`, только названные `chatIds`, с концом разговора", () =>
         withStores(async ({ first, second }) => {
           const one = chatInput({ versionId: "v1", stateId: "soft" });

@@ -24,7 +24,7 @@ import { parseFlow } from "../format/parse-flow";
 import { checkFlow } from "../check/check-flow";
 import { FLOW_STATE_KEY, type FlowRun, type Transition } from "../engine/flow-run";
 import { isFinal, stateById } from "../engine/flow-graph";
-import { mapWithLostTarget, migrateRun, type StateMap } from "../engine/migrate-run";
+import { applyMigrateChange, type MigrateChange, type StateMap } from "../engine/migrate-run";
 import type { FlowChatRecord, SaveFlowVersionResult } from "../store/flow-store";
 import { pendingNotLanded } from "../store/flow-store-shared";
 import { dayInProgress, deadlineAt, flowDay, withDayAnchor } from "../engine/flow-days";
@@ -648,7 +648,18 @@ export function buildAgentFlow(options: AgentFlowOptions, modules: FlowModules =
       // Перенесённый чат до первого хода — с места из записи переноса; новый чат — сроков ещё нет.
       const run = storedRun(values[FLOW_STATE_KEY]) ?? (record.placement ? await runOutsideTurn(runtime, record, flow, values, now(), record) : null);
       if (!run) return;
-      await reschedule(record.ownerId, record.chatId, migrateRun(run, flow, mapWithLostTarget(run, flow, map).map, chatTime(run, now())), run.answerId ?? null);
+      // Место считается как на ходе: висящие записи «перевод» по порядку, текущая последняя (она уже в записи чата).
+      const hanging = record.pending.flatMap((change): MigrateChange[] => (change.kind === "migrate" ? [change] : []));
+      const changes = hanging.length > 0 ? hanging : [{ map }];
+      const at = chatTime(run, now());
+      let moved = run;
+      let carried: string | null = null;
+      for (const [index, change] of changes.entries()) {
+        const result = applyMigrateChange(moved, flow, change, at, { carried, last: index === changes.length - 1 });
+        moved = result.run as typeof run;
+        carried = result.carried;
+      }
+      await reschedule(record.ownerId, record.chatId, moved, run.answerId ?? null);
     } catch (error) {
       logError(`[сценарий] чат=${record.chatId} таймер не пересчитан: ${errorText(error)}`);
     }

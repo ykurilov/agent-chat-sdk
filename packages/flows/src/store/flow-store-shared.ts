@@ -5,7 +5,14 @@ import type { ChatsInState, FlowPendingDelivery, MigrateBatchInput, PendingFlowC
 
 /** Ожидающий перевод версии. Ключ с временем: перевод v1 → v2 → v1 → v2 не схлопывается в один. */
 export function migratePending(input: MigrateBatchInput): PendingFlowChange {
-  return { kind: "migrate", key: `migrate:${input.toVersionId}:${input.at}`, versionId: input.toVersionId, map: input.map, at: input.at };
+  return {
+    kind: "migrate",
+    key: `migrate:${input.toVersionId}:${input.at}`,
+    versionId: input.toVersionId,
+    map: input.map,
+    at: input.at,
+    ...(input.step && { from: input.step.from, to: input.step.to }),
+  };
 }
 
 /** Переход, применённый в срок без хода: «забрать» его не снимает — «Переделать» на той же ветке применит его снова. */

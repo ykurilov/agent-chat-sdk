@@ -282,6 +282,7 @@ export function createSqliteFlowStore(filePath: string, migrations: readonly Emb
       const notYetMoved = and(
         eq(flowChats.flowId, input.flowId),
         ne(flowChats.versionId, input.toVersionId),
+        input.step === undefined ? undefined : eq(flowChats.stateId, input.step.from),
         input.chatIds === undefined ? undefined : inArray(flowChats.chatId, input.chatIds),
       );
       const batch = db.select({ chatId: flowChats.chatId }).from(flowChats).where(notYetMoved).orderBy(asc(flowChats.chatId)).limit(input.limit);

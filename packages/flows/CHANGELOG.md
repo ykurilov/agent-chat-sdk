@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-flows
 
+## 0.126.0
+
+### Minor Changes
+
+- 9ab690e: migrateChats с картой переводит чаты и из нод, оставшихся в новой версии.
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.126.0
+  - @ykurilov/agent-chat-react@0.126.0
+
 ## 0.125.0
 
 ### Patch Changes

@@ -16,7 +16,7 @@ export { returnTarget } from "./targets";
 export { isFinal, isTouch, commonApplies, activeExits, fieldById, type ActiveExit, type FieldPlace } from "./flow-graph";
 export { firstMessageSlot, resolveFirstMessages, localDay, type FirstMessageInput } from "./first-messages";
 export { sideQuestion, isFieldStale, type SideQuestion, type SideQuestionInput } from "./side-questions";
-export { migrateRun, type StateMap } from "./migrate-run";
+export { applyMigrateChange, migrateRun, type MigrateChange, type MigrateChangeResult, type StateMap } from "./migrate-run";
 export { dayOf, dayInProgress, dayStartAt, dayAnchor, stateDaysDue, flowDay, deadlineAt, withDayAnchor, beforeFirstNight, type FlowDayInfo } from "./flow-days";
 export { stateNudges, nextNudge, type FlowFirstReason, type NudgeDue } from "./nudges";
 export { frameState, type FrameState } from "./day-frame";

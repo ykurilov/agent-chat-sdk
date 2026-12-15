@@ -176,7 +176,7 @@ export function memoryFlowStore(): FlowStore {
       const change = migratePending(input);
       const only = input.chatIds && new Set(input.chatIds);
       const batch = [...chats.values()]
-        .filter((row) => row.flowId === input.flowId && row.versionId !== input.toVersionId && (!only || only.has(row.chatId)))
+        .filter((row) => row.flowId === input.flowId && row.versionId !== input.toVersionId && (!input.step || row.stateId === input.step.from) && (!only || only.has(row.chatId)))
         .sort((left, right) => compareText(left.chatId, right.chatId))
         .slice(0, input.limit);
       for (const row of batch) {

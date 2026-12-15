@@ -585,7 +585,7 @@ export interface MigrateChatsInput extends FlowChatSelection {
   requiresConfirmation?: import("../engine/confirmation").FlowConfirmationRef;
   flowId: string;
   toVersionId: string;
-  /** Куда перевести чаты из состояний, которых нет в новой версии: id старого → id нового. */
+  /** Куда перевести чаты: id состояния → id состояния новой версии. Обязательно для удалённых, где есть чаты; для существующих — по желанию. */
   map: StateMap;
   /**
    * Сценарий новой версии (JSON или разобранный). Нужен, если по этой версии ещё не шёл ни один чат: SDK сохранит копию.

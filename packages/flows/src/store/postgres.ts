@@ -324,6 +324,7 @@ export function createPostgresFlowStore(pool: Pool, migrations: readonly Embedde
       const notYetMoved = and(
         eq(flowChats.flowId, clean.flowId),
         ne(flowChats.versionId, clean.toVersionId),
+        clean.step === undefined ? undefined : eq(flowChats.stateId, clean.step.from),
         clean.chatIds === undefined ? undefined : inArray(flowChats.chatId, clean.chatIds),
       );
       const batch = db

@@ -26,7 +26,16 @@ type PendingFlowChangeBody =
     }
   | { kind: "advice"; key: string; versionId: string; from: string; branchHead: string; verdicts: FlowJudgeAdvice[] }
   | { kind: "event"; key: string; name: string; data?: unknown; at: string }
-  | { kind: "migrate"; key: string; versionId: string; map: StateMap; at: string };
+  | {
+      kind: "migrate";
+      key: string;
+      versionId: string;
+      map: StateMap;
+      at: string;
+      /** Шаг чата при переводе: где он стоял и куда его вела карта. Нет у записей, сделанных до шагов. */
+      from?: string;
+      to?: string;
+    };
 
 /** Чат, который идёт по сценарию: версия закреплена, состояние и ближайший таймер — для выборок и тика. */
 export interface FlowChatRecord {
@@ -198,10 +207,12 @@ export interface ListFlowChatsInput {
 export interface MigrateBatchInput {
   flowId: string;
   toVersionId: string;
-  /** Куда перевести чаты из удалённых состояний. */
+  /** Куда перевести чаты: состояние старой версии → состояние новой (любое, в том числе то, что в новой версии есть). */
   map: StateMap;
   /** Только эти чаты; нет — любые чаты сценария не на `toVersionId`. */
   chatIds?: string[];
+  /** Шаг этих чатов — где они стоят и куда ведёт их карта; ложится в запись «перевод», ход применяет его ровно один раз. */
+  step?: { from: string; to: string };
   limit: number;
   at: string;
 }

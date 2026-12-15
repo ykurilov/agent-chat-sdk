@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-sandbox
 
+## 0.126.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.126.0
+  - @ykurilov/agent-chat-react@0.126.0
+  - @ykurilov/agent-chat-server@0.126.0
+
 ## 0.125.0
 
 ### Patch Changes

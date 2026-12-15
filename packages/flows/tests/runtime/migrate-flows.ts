@@ -26,3 +26,6 @@ export const miniV1 = () =>
 
 /** «Отложено» убрано, появилось «Ожидание»; «Работа» теперь ведёт в «Ожидание». */
 export const miniV2 = () => base(2, [state("intro", "Знакомство", "work"), state("work", "Работа", "waiting"), state("waiting", "Ожидание", "done"), state("done", "Готово")]);
+
+/** Версия 3: убрано и «Ожидание»; «Работа» ведёт прямо в «Готово». */
+export const miniV3 = () => base(3, [state("intro", "Знакомство", "work"), state("work", "Работа", "done"), state("done", "Готово")]);

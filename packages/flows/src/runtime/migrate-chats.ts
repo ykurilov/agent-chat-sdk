@@ -89,14 +89,20 @@ export function createChatMigrator(deps: ChatMigratorDeps): ChatMigrator {
       const { flowId, toVersionId, map, flow: raw } = input;
       const { flow: next, save } = await newVersion(flowId, toVersionId, raw);
 
-      // Перевод нужен только удалённым состояниям: у тех, что в новой версии есть, чат остаётся на месте.
-      const removedMap: StateMap = Object.fromEntries(Object.entries(map).filter(([stateId]) => !stateById(next, stateId)));
-      for (const [from, to] of Object.entries(removedMap)) {
-        if (!stateById(next, to)) throw new Error(`Куда перевести чаты из «${from}»: состояния «${to}» нет в версии ${toVersionId}.`);
+      // Карта действует на любое состояние. Удалённые строго: цель обязана быть в новой версии. Запись для состояния,
+      // что в новой версии есть, с целью, которой нет (устаревшая или полная карта приложения), пропускается.
+      const removedMap: StateMap = {};
+      const liveMap: StateMap = {};
+      for (const [from, to] of Object.entries(map)) {
+        if (!stateById(next, from)) {
+          if (!stateById(next, to)) throw new Error(`Куда перевести чаты из «${from}»: состояния «${to}» нет в версии ${toVersionId}.`);
+          removedMap[from] = to;
+        } else if (stateById(next, to)) liveMap[from] = to;
       }
+      const fullMap: StateMap = { ...liveMap, ...removedMap };
       // Отбор — один раз, до перевода: переводятся ровно те чаты, что посчитал бы `chatsByState` с тем же отбором.
       const chats = await selectedChats(flowId, toVersionId, input);
-      const lost = [...new Set(chats.filter((chat) => !stateById(next, chat.stateId) && removedMap[chat.stateId] === undefined).map((chat) => chat.stateId))];
+      const lost = [...new Set(chats.filter((chat) => !stateById(next, chat.stateId) && !Object.hasOwn(removedMap, chat.stateId)).map((chat) => chat.stateId))];
       if (lost.length > 0) {
         throw new Error(`В версии ${toVersionId} нет состояний ${lost.map((id) => `«${id}»`).join(", ")}, а в них есть чаты: выберите, куда их перевести.`);
       }
@@ -104,12 +110,25 @@ export function createChatMigrator(deps: ChatMigratorDeps): ChatMigrator {
       await save?.();
       const at = deps.now().toISOString();
       let moved = 0;
-      for (const part of chunks(chats.map((chat) => chat.chatId), MIGRATE_BATCH)) {
-        const batch = await store.migrateBatch({ flowId, toVersionId, map: removedMap, chatIds: part, limit: part.length, at });
-        moved += batch.moved.length;
-        for (const chatId of batch.moved) {
-          const record = await store.getChat(chatId);
-          if (record) await deps.rescheduleMigrated({ record, flow: next, map: removedMap });
+      // Чаты одного места и одной «живости» — одной пачкой: у них один шаг в записи «перевод». Закончившиеся чаты
+      // переводятся на версию, но место меняют только из удалённых состояний: их ход уже не придёт и записи не применит.
+      const groups = new Map<string, { stateId: string; ended: boolean; chatIds: string[] }>();
+      for (const chat of chats) {
+        const key = JSON.stringify([chat.stateId, chat.ended]);
+        const group = groups.get(key) ?? { stateId: chat.stateId, ended: chat.ended, chatIds: [] };
+        group.chatIds.push(chat.chatId);
+        groups.set(key, group);
+      }
+      for (const group of groups.values()) {
+        const groupMap = group.ended ? removedMap : fullMap;
+        const step = { from: group.stateId, to: Object.hasOwn(groupMap, group.stateId) ? groupMap[group.stateId]! : group.stateId };
+        for (const part of chunks(group.chatIds, MIGRATE_BATCH)) {
+          const batch = await store.migrateBatch({ flowId, toVersionId, map: groupMap, step, chatIds: part, limit: part.length, at });
+          moved += batch.moved.length;
+          for (const chatId of batch.moved) {
+            const record = await store.getChat(chatId);
+            if (record) await deps.rescheduleMigrated({ record, flow: next, map: groupMap });
+          }
         }
       }
       return { moved };
