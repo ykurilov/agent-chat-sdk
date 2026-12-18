@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-limits
 
+## 0.127.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.127.0
+
 ## 0.126.0
 
 ### Patch Changes

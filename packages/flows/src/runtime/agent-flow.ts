@@ -591,7 +591,7 @@ export function buildAgentFlow(options: AgentFlowOptions, modules: FlowModules =
 
   // Части этапов «Дни и время», «Пишет первым», «Рамки дня и пауза»: каждая в своём модуле.
   const finish = lazy(() => createFlowFinish({ runtime, ...(options.onFinish && { onFinish: options.onFinish }) }));
-  const admit = lazy(() => createFlowAdmit({ runtime, port: portOf }));
+  const admit = lazy(() => createFlowAdmit({ runtime, port: portOf, ...(options.afterEnd && { afterEnd: options.afterEnd }) }));
   const pauses = lazy(() => createFlowPause({ runtime, settings: options.pause ?? {}, port: portOf }));
   const delivery = lazy(() =>
     createFlowDelivery({

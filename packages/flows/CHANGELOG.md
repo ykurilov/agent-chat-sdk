@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-flows
 
+## 0.127.0
+
+### Minor Changes
+
+- f01d521: Хук createAgentFlow({ afterEnd }): приложение решает, отвечать ли закончившемуся чату.
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.127.0
+  - @ykurilov/agent-chat-react@0.127.0
+
 ## 0.126.0
 
 ### Minor Changes

@@ -683,8 +683,29 @@ export interface AgentFlowOptions {
    * (кэш модели). Ошибка приложения — встроенное правило и `logError`.
    */
   afterEndRules?: (input: FlowAfterEndRulesInput) => string | null | Promise<string | null>;
+  /**
+   * Решение приложения для закончившегося чата: отвечать (`"reply"`) или молчать (`"silent"`), не меняя закреплённой
+   * версии. `undefined` — по `afterEnd` версии чата, как без хука. Спрашивается в одном месте — решении о входящем
+   * (`admit`): им же пользуются ворота хода каналов SDK, так что ход не начнётся вопреки ответу. Ответ `"reply"` строится
+   * так же, как у версии с `afterEnd: "reply"` (правила «после конца», `afterEndRules`). Хук упал или вернул другое —
+   * по версии чата и `logError`. Не ответил за 5 с — тоже по версии и `logError`: зависший хук не держит приём хода.
+   * Решение помнится 30 с на чат с тем же концом: мессенджер проверяет ход до сообщения (`assertTurnAllowed`), потом
+   * ход идёт через те же ворота — оба раза одно решение. Хук всё равно может вызываться больше одного раза (после
+   * этих 30 с, публичным `flow.admit`, на другой копии сервера): ответ для чата должен быть стабильным.
+   */
+  afterEnd?: (input: FlowAfterEndInput) => FlowAfterEnd | undefined | Promise<FlowAfterEnd | undefined>;
   /** Часы; для тестов. */
   now?: () => Date;
+}
+
+/** Что видит `afterEnd`: чат, закреплённая версия (`flowId`, `versionId`, `flow`) и чем кончился разговор. */
+export interface FlowAfterEndInput {
+  ownerId: string;
+  chatId: string;
+  flowId: string;
+  versionId: string;
+  flow: AgentFlow;
+  endReason: FlowEndReason;
 }
 
 /** Что видит `afterEndRules`: чат, его сценарий и чем кончился разговор. */

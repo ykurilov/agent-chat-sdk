@@ -4,7 +4,7 @@ import { isFinal, stateById } from "../engine/flow-graph";
 import { applyTransition } from "../engine/run-updates";
 import { flowDay } from "../engine/flow-days";
 import { FLOW_DEADLINE_EXIT } from "../engine/timers";
-import type { FirstMessageRules, FlowFinish, FlowPort } from "./flow-types";
+import type { AgentFlowOptions, FirstMessageRules, FlowFinish, FlowPort } from "./flow-types";
 import type { ChatFlowRun, FlowRuntime, PinnedFlow } from "./flow-events";
 import type { FlowDelivery } from "./flow-delivery";
 import { silentMsOf } from "./first-reasons-notice";
@@ -25,6 +25,51 @@ const FAREWELL_NOTICE = "Срок программы вышел. Попроща�
  */
 export function afterEndOf(flow: AgentFlow): FlowAfterEnd {
   return flow.afterEnd ?? "reply";
+}
+
+/** Срок хука `afterEnd`: дольше — решение по версии, чтобы зависший хук не держал приём хода. */
+export const AFTER_END_HOOK_TIMEOUT_MS = 5_000;
+const TIMED_OUT = Symbol("afterEnd timeout");
+
+/**
+ * Решение для закончившегося чата с учётом приложения (`AgentFlowOptions.afterEnd`): его ответ главнее версии;
+ * `undefined`, сбой, чужое значение или нет ответа за `timeoutMs` — по версии (`afterEndOf`), всё, кроме `undefined`, — в журнал.
+ */
+export async function decideAfterEnd(input: {
+  hook: AgentFlowOptions["afterEnd"];
+  ownerId: string;
+  chatId: string;
+  pinned: PinnedFlow;
+  endReason: FlowEndReason;
+  logError: (message: string) => void;
+  timeoutMs?: number;
+}): Promise<FlowAfterEnd> {
+  const own = afterEndOf(input.pinned.flow);
+  if (!input.hook) return own;
+  const { ownerId, chatId, pinned, endReason } = input;
+  const timeoutMs = input.timeoutMs ?? AFTER_END_HOOK_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const asked = Promise.resolve().then(() => input.hook!({ ownerId, chatId, flowId: pinned.flowId, versionId: pinned.versionId, flow: pinned.flow, endReason }));
+    const late = new Promise<typeof TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+    });
+    const decided: unknown = await Promise.race([asked, late]);
+    if (decided === TIMED_OUT) {
+      // Поздний сбой хука не должен всплыть необработанным.
+      asked.catch(() => {});
+      input.logError(`[сценарий] чат=${chatId} afterEnd не ответил за ${timeoutMs} мс, после конца — по версии: ${own}`);
+      return own;
+    }
+    if (decided === undefined) return own;
+    if (decided === "reply" || decided === "silent") return decided;
+    input.logError(`[сценарий] чат=${chatId} afterEnd вернул ${JSON.stringify(decided)}, после конца — по версии: ${own}`);
+  } catch (error) {
+    input.logError(`[сценарий] чат=${chatId} afterEnd упал, после конца — по версии: ${own}: ${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  return own;
 }
 
 /**

@@ -34,6 +34,8 @@ export interface DaysChatSetup {
   agent?: Partial<AgentSettings>;
   people?: AgentFlowOptions["people"];
   loadFlow?: (json: Record<string, any>) => AgentFlowOptions["loadFlow"];
+  /** Остальные настройки сценария (`afterEnd`…). */
+  options?: Partial<AgentFlowOptions>;
 }
 
 export function daysChat(setup: DaysChatSetup = {}) {
@@ -54,6 +56,7 @@ export function daysChat(setup: DaysChatSetup = {}) {
       onFinish: (event) => void finished.push(event),
       onTransition: (event) => void transitions.push(event),
       ...(setup.people && { people: setup.people }),
+      ...setup.options,
     },
     { judge, clientCard: emptyClientCard() },
   );
