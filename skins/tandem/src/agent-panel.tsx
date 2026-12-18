@@ -54,17 +54,22 @@ export function TandemAgentPanel({
   // Панель на весь экран: у кнопки закрытия видимая подпись, она же имя кнопки.
   const narrow = useFullScreenPanel();
   const panelRef = useRef<HTMLElement>(null);
+  // Фокус в поле ввода ждёт открытия панели или явного запроса и держится, пока поле не появится:
+  // чат может смонтироваться позже открытия (список чатов ещё грузится).
   const wasOpen = useRef(open);
   const lastFocusRequest = useRef(0);
+  const focusPending = useRef(false);
   useEffect(() => {
-    if (open && !listOpen && (!wasOpen.current || lastFocusRequest.current !== focusRequest)) {
-      const field = panelRef.current?.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
-      if (field) {
-        field.focus();
-        lastFocusRequest.current = focusRequest;
-      }
-    }
+    if (open && (!wasOpen.current || lastFocusRequest.current !== focusRequest)) focusPending.current = true;
+    if (!open) focusPending.current = false;
     wasOpen.current = open;
+    lastFocusRequest.current = focusRequest;
+    if (!focusPending.current || listOpen) return;
+    const field = panelRef.current?.querySelector<HTMLTextAreaElement>("textarea:not(:disabled)");
+    if (field) {
+      field.focus();
+      focusPending.current = false;
+    }
   }, [open, listOpen, focusRequest, children]);
 
   // Список закрылся (Esc, выбор чата), а фокус был в нём и пропал — вернуть его в поле ввода: следующий Esc дойдёт до панели.

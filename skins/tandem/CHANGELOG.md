@@ -1,5 +1,17 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.127.1
+
+### Patch Changes
+
+- fb91733: Панель агента ставит фокус в поле ввода и тогда, когда чат появляется позже открытия панели (список чатов ещё грузился). Раньше в этом случае фокус не приходил вовсе.
+- @ykurilov/agent-chat-flows@0.127.1
+  - @ykurilov/agent-chat-mcp@0.127.1
+  - @ykurilov/agent-chat-messengers@0.127.1
+  - @ykurilov/agent-chat-react@0.127.1
+  - @ykurilov/agent-chat-sandbox@0.127.1
+  - @ykurilov/agent-chat-skills@0.127.1
+
 ## 0.127.0
 
 ### Patch Changes

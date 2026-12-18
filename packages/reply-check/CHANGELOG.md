@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-reply-check
 
+## 0.127.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.127.1
+
 ## 0.127.0
 
 ### Patch Changes

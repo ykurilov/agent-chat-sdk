@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-flows
 
+## 0.127.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.127.1
+  - @ykurilov/agent-chat-react@0.127.1
+
 ## 0.127.0
 
 ### Minor Changes
