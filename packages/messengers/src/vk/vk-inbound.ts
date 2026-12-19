@@ -18,6 +18,7 @@ interface VkAttachment {
   doc?: { title?: string; ext?: string; size?: number; url?: string };
 }
 interface VkMessage {
+  date?: number;
   peer_id: number;
   from_id: number;
   text?: string;
@@ -146,7 +147,8 @@ export async function toInboundUpdates(event: VkEvent, bot: VkBotIdentity): Prom
     case "message_new": {
       const message = object.message as VkMessage | undefined;
       if (!message || message.from_id < 0) return [];
-      return fromMessage(message, key, bot);
+      const updates = await fromMessage(message, key, bot);
+      return message.date === undefined ? updates : updates.map((update) => ({ ...update, sentAt: message.date! * 1000 }));
     }
     case "message_event": {
       const { user_id, peer_id, payload, event_id } = object as { user_id?: number; peer_id?: number; payload?: unknown; event_id?: string };

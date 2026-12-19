@@ -62,7 +62,8 @@ export function describeAdapterContract(title: string, createRig: () => Promise<
         const [byWebhook] = await rig.deliver(event);
         const [byPoll] = await rig.poll([event]);
         expect(byPoll).toBeDefined();
-        expect({ ...byPoll, key: "" }).toEqual({ ...byWebhook, key: "" });
+        // Время сообщения у поддельных серверов своё у каждого события — сравниваем остальное.
+        expect({ ...byPoll, key: "", sentAt: 0 }).toEqual({ ...byWebhook, key: "", sentAt: 0 });
       });
 
       it("несколько событий в одном опросе приходят по порядку", async () => {

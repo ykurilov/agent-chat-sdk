@@ -188,6 +188,66 @@ describe("шлюз мессенджеров", () => {
     expect((await store.getConversation(key))?.blocked).toBe(false);
   });
 
+  it("сообщение человека снимает отметку блокировки и получает ответ, даже если «разрешил» не пришло; нажатие кнопки не снимает", async () => {
+    const { store, chats, fake, link, post, settle } = setup();
+    await link();
+    await post([update({ text: "Привет" })]);
+    await settle();
+    await post([update({ kind: "blocked" })]);
+    await settle();
+    expect((await store.getConversation(key))?.blocked).toBe(true);
+
+    // Ход-ответ на сообщение человека идёт, пока отметка стоит; отметка остаётся до самого сообщения.
+    await post([update({ kind: "button", buttonId: "b1", callbackId: "c1" })]);
+    await settle();
+    expect((await store.getConversation(key))?.blocked).toBe(true);
+
+    const sent = chats.sent.length;
+    await post([update({ text: "Я разрешил, отвечаю" })]);
+    await settle();
+    expect(chats.sent).toHaveLength(sent + 1);
+    expect(fake.texts().at(-1)).toBe("Ответ");
+    expect((await store.getConversation(key))?.blocked).toBe(false);
+  });
+
+  it("устаревшее сообщение (отправлено до блокировки, пришло позже) отметку не снимает; свежее и без времени — снимает", async () => {
+    const { store, link, post, settle } = setup();
+    await link();
+    await post([update({ text: "Привет" })]);
+    await settle();
+    await post([update({ kind: "blocked" })]);
+    await settle();
+    const blockedAt = Date.parse((await store.getConversation(key))!.updatedAt);
+
+    await post([update({ text: "запоздавшая копия", sentAt: blockedAt - 60_000 })]);
+    await settle();
+    expect((await store.getConversation(key))?.blocked).toBe(true);
+
+    await post([update({ text: "после разрешения", sentAt: blockedAt + 1000 })]);
+    await settle();
+    expect((await store.getConversation(key))?.blocked).toBe(false);
+
+    await post([update({ kind: "blocked" })]);
+    await settle();
+    await post([update({ text: "канал времени не дал" })]);
+    await settle();
+    expect((await store.getConversation(key))?.blocked).toBe(false);
+  });
+
+  it("команда и «старт» от человека тоже снимают отметку блокировки", async () => {
+    for (const kind of ["command", "start"] as const) {
+      const { store, link, post, settle } = setup();
+      await link();
+      await post([update({ text: "Привет" })]);
+      await settle();
+      await post([update({ kind: "blocked" })]);
+      await settle();
+      await post([update({ kind, text: kind === "command" ? "/help" : "/start" })]);
+      await settle();
+      expect((await store.getConversation(key))?.blocked, kind).toBe(false);
+    }
+  });
+
   it("текущий чат удалён — новый чат по правилу приложения, сообщение уходит туда", async () => {
     const { chats, link, post, settle, fake } = setup();
     await link();

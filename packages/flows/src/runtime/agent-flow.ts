@@ -892,16 +892,17 @@ export function buildAgentFlow(options: AgentFlowOptions, modules: FlowModules =
 
   // ---------- Открыть заново ----------
 
-  /** Защищённые причины конца; только final допускает явное разрешение приложения allowFinal. */
+  /** Защищённые причины конца; `final` открывает явное разрешение приложения `allowFinal`, `blocked` — `allowBlocked`. `deadline` — никогда. */
   const CLOSED_FOR_GOOD = new Set(["final", "deadline", "blocked"]);
 
-  async function reopen({ ownerId, chatId, reason, endedAfter, allowFinal }: FlowReopenInput): Promise<FlowReopenResult> {
+  async function reopen({ ownerId, chatId, reason, endedAfter, allowFinal, allowBlocked }: FlowReopenInput): Promise<FlowReopenResult> {
     const pinned = await chatFlow(ownerId, chatId);
     const record = await store.getChat(chatId);
     if (!pinned || !record || record.ownerId !== ownerId) return { reopened: false, reason: "not_flow" };
     if (record.endedAt === null) return { reopened: false, reason: "not_ended" };
     const endReason = record.endReason ?? "final";
-    if (CLOSED_FOR_GOOD.has(endReason) && !(endReason === "final" && allowFinal === true)) return { reopened: false, reason: endReason as "final" | "deadline" | "blocked" };
+    const allowed = (endReason === "final" && allowFinal === true) || (endReason === "blocked" && allowBlocked === true);
+    if (CLOSED_FOR_GOOD.has(endReason) && !allowed) return { reopened: false, reason: endReason as "final" | "deadline" | "blocked" };
     const { values } = await (await portOf({ ownerId, chatId })).getChatState(ownerId, chatId);
     const run = await runOutsideTurn(runtime, { ownerId, chatId }, pinned.flow, values, now(), record);
     const at = chatTime(run, now());

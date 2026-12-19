@@ -21,6 +21,7 @@ interface MaxAttachment {
   size?: number;
 }
 interface MaxMessage {
+  timestamp?: number;
   sender?: MaxUser;
   recipient?: MaxRecipient;
   body?: { mid?: string; text?: string | null; attachments?: MaxAttachment[] | null };
@@ -102,7 +103,9 @@ export function toInboundUpdates(update: MaxUpdate, bot: MaxBotIdentity): Inboun
   const stamp = `${update.update_type}:${update.timestamp ?? ""}:${update.chat_id ?? ""}:${update.user?.user_id ?? ""}`;
   switch (update.update_type) {
     case "message_created":
-      return update.message ? fromMessage(update.message, bot) : [];
+      if (!update.message) return [];
+      const sentAt = update.message.timestamp;
+      return fromMessage(update.message, bot).map((inbound) => (sentAt === undefined ? inbound : { ...inbound, sentAt }));
     case "message_callback": {
       const { callback, message } = update;
       const chat = chatOf(message?.recipient);

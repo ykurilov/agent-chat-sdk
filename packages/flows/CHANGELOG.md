@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-flows
 
+## 0.128.0
+
+### Minor Changes
+
+- 46f0dc4: flow.reopen({ allowBlocked }); мессенджеры снимают отметку блокировки по личному сообщению человека.
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.128.0
+  - @ykurilov/agent-chat-react@0.128.0
+
 ## 0.127.1
 
 ### Patch Changes

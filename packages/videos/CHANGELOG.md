@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-videos
 
+## 0.128.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-react@0.128.0
+
 ## 0.127.1
 
 ### Patch Changes

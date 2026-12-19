@@ -318,8 +318,24 @@ export function createMessengerGateway(deps: {
     if (await store.getConversation(key)) await store.setBlocked(key, blocked, new Date().toISOString());
   }
 
+  /**
+   * Человек написал боту сам — значит, писать ему снова можно, даже если «разрешил» (ВК `message_allow`) не пришло или
+   * придёт позже. Иначе отметка осталась бы, и ходы сервера (касания) сразу кончались бы исходом `blocked`.
+   * Нажатие кнопки не считается: оно может прийти под старым сообщением, пока писать боту всё ещё нельзя.
+   * Устаревшее сообщение (отправлено до постановки метки, пришло позже: повтор вебхука, запоздавшая копия) метку не
+   * снимает: время сообщения от канала должно быть не раньше постановки метки. Канал времени не дал — снимает.
+   */
+  const WRITTEN_BY_HUMAN = new Set<InboundUpdate["kind"]>(["text", "command", "start", "voice", "files"]);
+  async function liftBlockOnHumanMessage(key: ConversationKey, sentAt: number | undefined) {
+    const conversation = await store.getConversation(key);
+    if (!conversation?.blocked) return;
+    if (sentAt !== undefined && sentAt < Date.parse(conversation.updatedAt)) return;
+    await markBlocked(key, false);
+  }
+
   async function handle(bot: MessengerBot, update: InboundUpdate, key: ConversationKey, inbound: Inbound): Promise<void> {
     if (update.kind === "blocked" || update.kind === "allowed") return markBlocked(key, update.kind === "blocked");
+    if (update.chat.type === "private" && WRITTEN_BY_HUMAN.has(update.kind)) await liftBlockOnHumanMessage(key, update.sentAt);
     if (update.chat.type === "group") return handleGroup(bot, update, key, inbound);
     if (update.kind === "bot_added" || update.kind === "bot_removed") return;
 

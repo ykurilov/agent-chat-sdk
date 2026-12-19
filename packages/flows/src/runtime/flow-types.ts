@@ -89,6 +89,11 @@ export interface FlowReopenInput {
   /** Только по явному решению приложения: открыть после final (например, тестовый чат эксперта).
    * Не разрешает deadline/blocked и не обходит истёкший срок программы. Нода и история сохраняются. */
   allowFinal?: boolean;
+  /** Открыть разговор с концом `blocked` (человек запретил писать, а потом снова разрешил): конец поставило приложение
+   * (`end` с `blocked`) или сам SDK по ответу доставки `{ status: "blocked" }`. Остальные правила прежние: `endedAfter`,
+   * срок программы. `deadline` не открывается. Каналом управляет приложение: открывать, когда человек снова может получать сообщения.
+   * `reopen` сам отметку «заблокирован» у разговора в мессенджере не снимает: её снимают мессенджеры (`packages/messengers`) по сообщению человека. */
+  allowBlocked?: boolean;
   /** Почему открыт, словами приложения: придёт в `onReopen.reason`. */
   reason?: string;
   /** Открыть, только если разговор закончился не раньше этого момента; раньше — `ended_too_long_ago`. Политика давности — приложения. */
@@ -97,7 +102,7 @@ export interface FlowReopenInput {
 
 /**
  * Почему разговор не открыт: не по сценарию (`not_flow`), не закончен или уже открыт другим вызовом (`not_ended`), конец,
- * который не открывается (`final` без `allowFinal`, `deadline`, `blocked`), срок программы уже вышел (`deadline_passed`), закончился раньше
+ * который не открывается (`final` без `allowFinal`, `deadline`, `blocked` без `allowBlocked`), срок программы уже вышел (`deadline_passed`), закончился раньше
  * `endedAfter` (`ended_too_long_ago`).
  */
 export type FlowReopenRefusal = "not_flow" | "not_ended" | "final" | "deadline" | "blocked" | "deadline_passed" | "ended_too_long_ago";

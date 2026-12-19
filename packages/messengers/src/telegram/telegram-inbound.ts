@@ -25,6 +25,7 @@ interface TelegramPhotoSize {
 }
 interface TelegramMessage {
   message_id: number;
+  date?: number;
   chat: TelegramChat;
   from?: TelegramUser;
   text?: string;
@@ -125,10 +126,14 @@ function fromMembership(change: NonNullable<TelegramUpdate["my_chat_member"]>, k
   return [{ key, account, chat, kind: isGone ? "bot_removed" : "bot_added" }];
 }
 
+function withSentAt(updates: InboundUpdate[], sentAt: number | undefined): InboundUpdate[] {
+  return sentAt === undefined ? updates : updates.map((update) => ({ ...update, sentAt }));
+}
+
 /** Обновление Telegram → обновления общего вида (0 — боту не нужно, 1 — обычно). */
 export function toInboundUpdates(update: TelegramUpdate, bot: TelegramBotIdentity): InboundUpdate[] {
   const key = `telegram:${bot.botId}:${update.update_id}`;
-  if (update.message) return fromMessage(update.message, key, bot);
+  if (update.message) return withSentAt(fromMessage(update.message, key, bot), update.message.date === undefined ? undefined : update.message.date * 1000);
   if (update.my_chat_member) return fromMembership(update.my_chat_member, key, bot);
   const press = update.callback_query;
   if (press?.data !== undefined && press.message) {

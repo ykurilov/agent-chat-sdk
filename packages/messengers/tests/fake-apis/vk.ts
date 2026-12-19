@@ -249,7 +249,7 @@ export async function startFakeVk(options: { token?: string } = {}) {
     const event_id = `ev${state.nextEventId++}`;
     const wrap = (type: string, object: unknown): VkEvent => ({ type, event_id, v: "5.199", object, group_id: VK_GROUP_ID });
     const messageNew = (peerId: number, fromId: number, extra: Record<string, unknown>) =>
-      wrap("message_new", { message: { id: state.nextId++, date: 1_700_000_000, peer_id: peerId, from_id: fromId, text: "", random_id: 0, conversation_message_id: 1, attachments: [], ...extra }, client_info: {} });
+      wrap("message_new", { message: { id: state.nextId++, date: Math.floor(Date.now() / 1000), peer_id: peerId, from_id: fromId, text: "", random_id: 0, conversation_message_id: 1, attachments: [], ...extra }, client_info: {} });
     switch (event.type) {
       case "text": {
         remember(event.from);

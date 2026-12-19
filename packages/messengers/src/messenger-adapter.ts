@@ -96,6 +96,8 @@ export interface InboundUpdate {
   transcription?: string;
   /** Для обновлений из группы. */
   group?: { mentioned: boolean; replyToBot: boolean };
+  /** Когда человек отправил сообщение (мс, по часам мессенджера). Нет — канал времени не передал. */
+  sentAt?: number;
 }
 
 /** Тонкий интерфейс адаптера: всё, чем Telegram, VK и MAX отличаются друг от друга. */
