@@ -1,5 +1,5 @@
 import type { SonioxContext } from "../soniox-messages";
-import { createAccessGuard, refusal } from "./access";
+import { createAccessGuard, refusal, resolveMainKey } from "./access";
 import type { AccessOptions, RateLimit } from "./access";
 import { acceptedLanguageHints } from "./language-hints";
 import { requestTemporaryKey, TemporaryKeyError } from "./temporary-key";
@@ -68,8 +68,7 @@ export function createVoiceHandler(options: VoiceHandlerOptions): VoiceHandler {
   const guard = createAccessGuard({
     resolveUser: options.resolveUser,
     allowedOrigins: options.allowedOrigins,
-    apiKey: options.apiKey,
-    env: options.env,
+    resolveService: () => resolveMainKey({ apiKey: options.apiKey, env: options.env, logError }),
     rateLimit: options.rateLimit,
     now: options.now,
     logError,
@@ -83,7 +82,7 @@ export function createVoiceHandler(options: VoiceHandlerOptions): VoiceHandler {
       if (new URL(request.url).pathname !== sessionPath || request.method.toUpperCase() !== "POST") return notFound();
       const access = await guard(request);
       if ("refusal" in access) return access.refusal;
-      const { user, mainKey } = access;
+      const { user, service: mainKey } = access;
       // Тело читается до временного ключа и с потолком: огромный запрос не тратит ключ Soniox и память сервера.
       const body = await sessionBody(request);
       if (body === TOO_LARGE) return refusal(413, "invalid");

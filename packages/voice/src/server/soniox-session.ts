@@ -1,5 +1,6 @@
 import { buildFinalizeMessage, buildStartMessage, createTranscript } from "../soniox-messages";
 import type { DictatedText, SonioxContext, SonioxEvent } from "../soniox-messages";
+import { connectWithPlatformWebSocket } from "./platform-websocket";
 
 /** Что сервер знает о соединении с Soniox. */
 export interface UpstreamSocket {
@@ -90,12 +91,6 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const DEFAULT_KEEPALIVE_INTERVAL_MS = 15_000;
 const WEBSOCKET_OPEN = 1;
 const NORMAL_CLOSE = 1000;
-
-function connectWithPlatformWebSocket(url: string, headers: Record<string, string>): UpstreamSocket {
-  // WebSocket платформы (undici) принимает заголовки вторым параметром; в типах браузера этого нет.
-  const Socket = globalThis.WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => UpstreamSocket;
-  return new Socket(url, { headers });
-}
 
 export function createSonioxSession(options: SonioxSessionOptions, events: SonioxSessionEvents): SonioxSession {
   const { apiKey, logError } = options;

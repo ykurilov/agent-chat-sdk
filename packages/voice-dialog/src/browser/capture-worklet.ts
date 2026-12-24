@@ -4,7 +4,7 @@ export const CAPTURE_PROCESSOR_NAME = "voice-dialog-capture";
 /**
  * Код процессора захвата: собирает звук микрофона (одна дорожка) в куски по ≈ 20 мс и отправляет их в основной поток
  * как `Float32Array` с частотой контекста. Лежит строкой и грузится через `Blob`, чтобы пакету не нужен был отдельный
- * файл для сборщика приложения. Если у приложения жёсткая политика содержимого, в ней нужен `worklet-src blob:`.
+ * файл для сборщика приложения. Если у приложения жёсткая политика содержимого, в ней нужен `script-src blob:`.
  */
 export const CAPTURE_WORKLET_SOURCE = `
 class VoiceDialogCapture extends AudioWorkletProcessor {

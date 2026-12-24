@@ -1,5 +1,16 @@
 # @ykurilov/agent-chat-skin-tandem
 
+## 0.129.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-messengers@0.129.0
+  - @ykurilov/agent-chat-flows@0.129.0
+  - @ykurilov/agent-chat-mcp@0.129.0
+  - @ykurilov/agent-chat-react@0.129.0
+  - @ykurilov/agent-chat-sandbox@0.129.0
+  - @ykurilov/agent-chat-skills@0.129.0
+
 ## 0.128.0
 
 ### Patch Changes

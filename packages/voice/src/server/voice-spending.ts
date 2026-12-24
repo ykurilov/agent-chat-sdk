@@ -1,4 +1,5 @@
 import type { ChatService } from "@ykurilov/agent-chat-core";
+import type { RecognitionCharge } from "./recognition/recognition-session";
 
 /**
  * Учёт расходов голоса тем же журналом и теми же лимитами, что у ходов агента (только режим `relay`: в режиме `direct`
@@ -10,7 +11,10 @@ export interface VoiceSpending {
    * адреса — свой. Исчерпан лимит — диктовка не начинается (браузер видит «лимит»), чистка текста не зовётся.
    */
   service: Pick<ChatService, "assertWithinLimit" | "recordUsage" | "assertOwnChat">;
-  /** Цена распознавания, доллары за час звука (Soniox). Расход пишется видом `voice_input`. */
+  /**
+   * Цена распознавания, доллары за час звука. Расход пишется видом `voice_input`. Своя цена сервиса
+   * (`usdPerHour` в `recognition`) главнее; эта — для сервисов без своей.
+   */
   recognitionUsdPerHour: number;
   /**
    * Чат, на который ложится расход. По умолчанию — `?chat=` адреса соединения (его ставит `createVoiceInput`), если это
@@ -23,7 +27,7 @@ export interface VoiceSpending {
 export const VOICE_CHAT_FALLBACK = "voice";
 /** Номер чата из адреса: буквы, цифры, `-` и `_`, не длиннее 128 знаков. Остальное в журнал не пускаем. */
 const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-/** Запас к пределу записи: секунды считает сервер по своим часам, а Soniox может закрыть чуть позже. */
+/** Запас к пределу записи: Soniox может закрыть чуть позже. */
 const SECONDS_SLACK = 5;
 
 export function assertVoiceSpending(spending: VoiceSpending): void {
@@ -48,39 +52,49 @@ export async function spendingChatId(request: Request, user: { id: string }, spe
 }
 
 /**
- * Счётчик секунд одной диктовки: от первого куска звука до конца соединения (так считает и Soniox), начатая секунда —
- * целая, не больше предела записи с запасом. Расход пишется один раз; сбой записи — строка в журнал.
+ * Счётчик секунд одной диктовки: от первого куска звука до конца соединения (так считает Soniox) или до `soundEnded`
+ * (так считают остальные), но не меньше длины самого
+ * звука, когда она известна: готовую запись можно прислать за мгновение. Начатая секунда — целая. Расход пишется один раз; сбой записи — строка в журнал.
  */
 export function createRecognitionMeter(input: {
   spending: VoiceSpending;
   ownerId: string;
   chatId: string;
+  providerId: string;
   modelId: string;
+  usdPerHour: number;
   maxSessionSeconds: number;
   now: () => number;
   logError: (message: string) => void;
 }) {
   let audioFrom: number | null = null;
+  let audioUntil: number | null = null;
   let settled = false;
   return {
     audio() {
       if (audioFrom === null) audioFrom = input.now();
     },
-    end() {
+    /** Звука больше не будет: ожидание ответа сервиса не платное. */
+    soundEnded() {
+      audioUntil ??= input.now();
+    },
+    /** `null` — сервис звука не получил или не принял: платить не за что. */
+    end(charge: RecognitionCharge | null) {
       if (settled) return;
       settled = true;
-      if (audioFrom === null) return;
-      const seconds = Math.max(1, Math.min(Math.ceil((input.now() - audioFrom) / 1000), input.maxSessionSeconds + SECONDS_SLACK));
+      if (audioFrom === null || !charge) return;
+      const byClock = Math.min((audioUntil ?? input.now()) - audioFrom, (input.maxSessionSeconds + SECONDS_SLACK) * 1000) / 1000;
+      const seconds = Math.max(1, Math.ceil(byClock), Math.ceil(charge.soundSeconds));
       input.spending.service
         .recordUsage({
           ownerId: input.ownerId,
           chatId: input.chatId,
           source: "voice_input",
           modelId: input.modelId,
-          providerId: "soniox",
+          providerId: input.providerId,
           inputTokens: seconds,
           outputTokens: 0,
-          cost: (seconds * input.spending.recognitionUsdPerHour) / 3600,
+          cost: (seconds * input.usdPerHour) / 3600,
         })
         .catch((error: unknown) => input.logError(`Голос: не записан расход ${seconds} с: ${error instanceof Error ? error.message : String(error)}`));
     },

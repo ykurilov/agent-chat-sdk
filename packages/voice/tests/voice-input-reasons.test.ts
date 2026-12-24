@@ -64,7 +64,7 @@ describe("чат и язык каждой записи", () => {
     await settle();
 
     expect(harness.socket().url).toBe("wss://app.test/api/voice/stream?chat=chat+42");
-    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", language_hints: ["en-US"] });
+    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", can_wait_text: true, language_hints: ["en-US"] });
   });
 
   it("свои языки приложения важнее языка экрана", async () => {
@@ -78,7 +78,7 @@ describe("чат и язык каждой записи", () => {
     await settle();
 
     expect(harness.socket().url).toBe("wss://app.test/stream?x=1&chat=c1");
-    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", language_hints: ["ru", "en"] });
+    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", can_wait_text: true, language_hints: ["ru", "en"] });
   });
 
   it("без чата и языка — адрес и приветствие как раньше", async () => {
@@ -88,7 +88,7 @@ describe("чат и язык каждой записи", () => {
     harness.socket().open();
     await settle();
     expect(harness.socket().url).toBe("wss://app.test/api/voice/stream");
-    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto" });
+    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", can_wait_text: true });
   });
 
   it("direct: язык уходит в теле запроса ключа", async () => {

@@ -21,13 +21,15 @@ export interface AccessOptions {
   allowedOrigins?: readonly string[] | undefined;
   /** Тот же вход, что у чата: нет пользователя — доступа нет; `{ refused }` — отказ словами приложения. */
   resolveUser: (request: Request) => Promise<ResolvedUser>;
-  /** Главный ключ Soniox. Не задан — `env.SONIOX_API_KEY`. */
-  apiKey?: string | undefined;
-  env?: Record<string, string | undefined> | undefined;
   /** Ограничение частоты на пользователя; `false` — без ограничения. */
   rateLimit?: RateLimit | false | undefined;
   now?: (() => number) | undefined;
   logError: (message: string) => void;
+}
+
+export interface AccessGuardOptions<Service> extends AccessOptions {
+  /** Чем распознавать этому человеку: ключ или настройки сервиса. `null` — нечем; причину в журнал пишет сама функция. */
+  resolveService: (input: { user: { id: string }; request: Request }) => Service | null | Promise<Service | null>;
 }
 
 /**
@@ -36,7 +38,7 @@ export interface AccessOptions {
  */
 export type AccessRefusalDecision = { refusal: Response; closeCode?: number };
 
-export type AccessDecision = { user: { id: string }; mainKey: string } | AccessRefusalDecision;
+export type AccessDecision<Service> = { user: { id: string }; service: Service } | AccessRefusalDecision;
 
 /** Код отказа приложения (`resolveUser` → `{ refused: { code } }`) → код закрытия; прочие коды — «нет доступа». */
 const CLOSE_BY_APP_CODE: Record<string, number> = {
@@ -79,10 +81,11 @@ export function createRateLimiter(limit: RateLimit, now: () => number) {
 }
 
 /**
- * Допуск к голосу: запрос со своей страницы, пользователь есть, ключ Soniox на сервере есть, частота не превышена.
- * Порядок важен: чужая страница, неавторизованный и неисправный сервер в лимит не засчитываются.
+ * Допуск к голосу: запрос со своей страницы, пользователь есть, частота не превышена, сервис распознавания настроен.
+ * Порядок важен: чужая страница и неавторизованный в лимит не засчитываются, а настройки (они могут лежать в базе
+ * приложения) читаются только в пределах лимита.
  */
-export function createAccessGuard(options: AccessOptions): (request: Request) => Promise<AccessDecision> {
+export function createAccessGuard<Service>(options: AccessGuardOptions<Service>): (request: Request) => Promise<AccessDecision<Service>> {
   const limit = options.rateLimit === undefined ? DEFAULT_RATE_LIMIT : options.rateLimit;
   const limiter = limit ? createRateLimiter(limit, options.now ?? Date.now) : null;
   const allowsOrigin = createRequestOriginCheck({
@@ -106,15 +109,12 @@ export function createAccessGuard(options: AccessOptions): (request: Request) =>
     }
     if (!user) return { refusal: refusal(401, "invalid"), closeCode: RELAY_CLOSE.unauthorized };
 
-    const mainKey = resolveMainKey(options);
-    if (!mainKey) {
-      options.logError("Голос: на сервере нет ключа Soniox (SONIOX_API_KEY), диктовка недоступна");
-      return { refusal: refusal(503, "service_unavailable"), closeCode: RELAY_CLOSE.upstream };
-    }
-
     const retryAfter = limiter?.take(user.id) ?? null;
     if (retryAfter !== null) return { refusal: refusal(429, "rate_limited", { "Retry-After": String(retryAfter) }), closeCode: RELAY_CLOSE.rateLimited };
-    return { user, mainKey };
+
+    const service = await options.resolveService({ user, request });
+    if (service === null) return { refusal: refusal(503, "service_unavailable"), closeCode: RELAY_CLOSE.upstream };
+    return { user, service };
   };
 }
 
@@ -124,9 +124,12 @@ async function refusedCloseCode(refused: Response): Promise<number> {
   return typeof body?.error?.code === "string" ? appRefusalCloseCode(body.error.code) : RELAY_CLOSE.forbidden;
 }
 
-/** Главный ключ Soniox: из настройки или из окружения сервера. */
-export function resolveMainKey({ apiKey, env }: Pick<AccessOptions, "apiKey" | "env">): string | undefined {
-  return apiKey ?? (env ?? processEnv()).SONIOX_API_KEY;
+/** Главный ключ Soniox: из настройки или из окружения сервера. Нет ключа — строка в журнал и `null`. */
+export function resolveMainKey({ apiKey, env, logError }: { apiKey?: string | undefined; env?: Record<string, string | undefined> | undefined; logError: (message: string) => void }): string | null {
+  const key = apiKey ?? (env ?? processEnv()).SONIOX_API_KEY;
+  if (key) return key;
+  logError("Голос: на сервере нет ключа Soniox (SONIOX_API_KEY), диктовка недоступна");
+  return null;
 }
 
 function processEnv(): Record<string, string | undefined> {

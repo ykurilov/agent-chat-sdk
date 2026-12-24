@@ -35,7 +35,7 @@ describe("диктовка через сервер приложения", () => 
 
     harness.socket().open();
     await settle();
-    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto" });
+    expect(JSON.parse(harness.socket().sent[0] as string)).toEqual({ audio_format: "auto", can_wait_text: true });
     expect(harness.events).toEqual([]);
 
     harness.socket().receive(ready);

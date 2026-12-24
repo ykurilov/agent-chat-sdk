@@ -1,5 +1,15 @@
 # @ykurilov/agent-chat-voice
 
+## 0.129.0
+
+### Minor Changes
+
+- dd21317: Выбор сервиса распознавания голоса: Soniox, ElevenLabs, OpenAI-совместимый; checkRecognitionKey.
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.129.0
+
 ## 0.128.0
 
 ### Patch Changes

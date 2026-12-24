@@ -280,8 +280,8 @@ mountDialogRelay(app, { /* … */ speech: { catalog, pricePerThousandChars } });
 ## Политика содержимого страницы
 
 Захват звука идёт через AudioWorklet, модуль которого собирается из строки и грузится через `Blob`: отдельного файла для
-сборщика нет. Если у приложения строгая политика содержимого (Content-Security-Policy), добавьте `worklet-src blob:`
-(или `script-src blob:`, если `worklet-src` не задан). Соединение с сервером — обычный WebSocket на ваш же сайт:
+сборщика нет. Если у приложения строгая политика содержимого (Content-Security-Policy), добавьте `script-src blob:`
+(отдельной директивы для AudioWorklet в CSP нет). Соединение с сервером — обычный WebSocket на ваш же сайт:
 `connect-src 'self'` достаточно (`wss:` для https).
 
 ## Голосовые ответы без экрана (мессенджеры)

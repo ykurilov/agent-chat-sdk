@@ -46,7 +46,7 @@
 `GET {basePath}/stream` поднимается до WebSocket. Допуск (401, 429, 503) — обычным HTTP-ответом до подъёма.
 
 1. Клиент: `{"audio_format":"auto"}` (или `{"audio_format":"pcm_s16le","sample_rate":8000–48000,"num_channels":1|2}`).
-2. Сервер соединяется с Soniox (главный ключ, `websocketUrl`, `upstreamHeaders`) и отвечает `{"ready":true,"max_session_seconds":300}`. До этого клиент не пишет.
+2. Сервер соединяется с Soniox (главный ключ, `websocketUrl`, `upstreamHeaders`) и отвечает `{"ready":true,"max_session_seconds":300}`. До этого клиент не пишет. С настройкой `recognition` (другой сервис) приветствие и ответ могут нести поля `can_send_pcm`, `can_wait_text`, `audio_format`, `finalize_timeout_ms`, а клиент — прислать `pcm_unavailable`: `docs/native-chat-protocol.md`, раздел 11.
 3. Клиент шлёт бинарные куски записи, в конце — пустое текстовое сообщение `""`.
 4. Сервер пересылает ответы Soniox как есть (главный ключ в них заменён на `***`).
 5. Коды закрытия: 1000 нормально; 4400 нарушен протокол; 4401 не допущен; 4408 вышло время (клиент дописывает остаток и показывает `time_limit`); 4429 частота; 4502 Soniox недоступен. Клиент: 4401/4502 → `service_unavailable`, 4429 → `rate_limited`, 4400 → `other`, остальное → `network`.

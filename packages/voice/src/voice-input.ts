@@ -2,6 +2,8 @@ import { requestSession } from "./request-session";
 import type { VoiceSessionParameters } from "./request-session";
 import { buildFinalizeMessage, buildStartMessage, createTranscript } from "./soniox-messages";
 import type { DictatedText } from "./soniox-messages";
+import { startPcmRecorder } from "./pcm-recorder";
+import type { PcmRecorder } from "./pcm-recorder";
 import { RELAY_CLOSE } from "./relay-close";
 import { classifyMicrophoneError, VoiceError } from "./voice-errors";
 import type { VoiceErrorDetails, VoiceErrorKind } from "./voice-errors";
@@ -43,9 +45,9 @@ export interface VoiceInput {
 export interface VoiceInputOptions {
   /** Адрес обработчика голоса на сервере приложения, например `/api/voice`. */
   api: string;
-  /** Сколько ждать после остановки, пока Soniox закрепит остаток речи (ответ на «закрепи всё»). По умолчанию 3000 мс. */
+  /** Сколько ждать после остановки, пока сервис закрепит остаток речи (ответ на «закрепи всё»). По умолчанию 3000 мс; сервер в режиме `relay` может попросить больше. */
   stopTimeoutMs?: number;
-  /** Сколько ждать чистку текста после «стоп» (режим `relay`), мс. По умолчанию 7000; не пришла — остаётся текст Soniox. */
+  /** Сколько ждать чистку текста после «стоп» (режим `relay`), мс. По умолчанию 7000; не пришла — остаётся распознанный текст. */
   polishTimeoutMs?: number;
   /** Длина куска записи. По умолчанию 120 мс. */
   chunkMs?: number;
@@ -66,6 +68,9 @@ export interface VoiceInputOptions {
   WebSocket?: typeof WebSocket | undefined;
   MediaRecorder?: typeof MediaRecorder | undefined;
   mediaDevices?: MediaDevices | undefined;
+  /** Для сырого звука в режиме `relay`: его просит сервер, если сервис распознавания не понимает webm и mp4. */
+  AudioContext?: typeof AudioContext | undefined;
+  AudioWorkletNode?: typeof AudioWorkletNode | undefined;
 }
 
 const DEFAULT_STOP_TIMEOUT_MS = 3000;
@@ -94,7 +99,8 @@ const NORMAL_CLOSE = 1000;
 
 /** Голосовой ввод: микрофон браузера → Soniox по WebSocket с временным ключом от сервера приложения. */
 export function createVoiceInput(options: VoiceInputOptions): VoiceInput {
-  return { start: (listener, context) => startDictation(options, listener, context ?? {}) };
+  const rawCapture: RawCapture = { blocked: false };
+  return { start: (listener, context) => startDictation(options, rawCapture, listener, context ?? {}) };
 }
 
 function pickRecorderFormat(RecorderClass: typeof MediaRecorder): string | undefined {
@@ -131,13 +137,29 @@ function recordingLanguages(options: VoiceInputOptions, context: VoiceStartConte
   return context.language ? [context.language] : undefined;
 }
 
-function readReady(raw: string): { maxSessionSeconds: number; polish: boolean } | null {
+/** Не дал браузер захватить сырой звук — следующие диктовки его уже не обещают. */
+interface RawCapture {
+  blocked: boolean;
+}
+
+interface RelayReady {
+  maxSessionSeconds: number;
+  polish: boolean;
+  /** Сервер просит сырой звук с этой частотой вместо записи браузера. */
+  pcmSampleRate?: number;
+  /** Сколько сервис может готовить текст после «стоп». */
+  finalizeTimeoutMs: number;
+}
+
+function readReady(raw: string): RelayReady | null {
   try {
-    const message = JSON.parse(raw) as { ready?: unknown; max_session_seconds?: unknown; polish?: unknown };
+    const message = JSON.parse(raw) as Record<string, unknown>;
     if (message.ready !== true) return null;
     return {
       maxSessionSeconds: typeof message.max_session_seconds === "number" ? message.max_session_seconds : DEFAULT_MAX_SESSION_SECONDS,
       polish: message.polish === true,
+      ...(message.audio_format === "pcm_s16le" && typeof message.sample_rate === "number" && { pcmSampleRate: message.sample_rate }),
+      finalizeTimeoutMs: typeof message.finalize_timeout_ms === "number" ? message.finalize_timeout_ms : 0,
     };
   } catch {
     return null;
@@ -155,18 +177,21 @@ function readPolished(raw: string): { text: string | null } | undefined {
   }
 }
 
-function startDictation(options: VoiceInputOptions, listener: VoiceListener, context: VoiceStartContext): VoiceSession {
+function startDictation(options: VoiceInputOptions, rawCapture: RawCapture, listener: VoiceListener, context: VoiceStartContext): VoiceSession {
   const mediaDevices = "mediaDevices" in options ? options.mediaDevices : globalThis.navigator?.mediaDevices;
   const RecorderClass = "MediaRecorder" in options ? options.MediaRecorder : globalThis.MediaRecorder;
   const SocketClass = "WebSocket" in options ? options.WebSocket : globalThis.WebSocket;
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
-  const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+  const AudioContextClass = "AudioContext" in options ? options.AudioContext : globalThis.AudioContext;
+  const WorkletNodeClass = "AudioWorkletNode" in options ? options.AudioWorkletNode : globalThis.AudioWorkletNode;
+  let stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const polishTimeoutMs = options.polishTimeoutMs ?? DEFAULT_POLISH_TIMEOUT_MS;
 
   type Phase = "preparing" | "recording" | "stopping" | "ended";
   let phase: Phase = "preparing";
   let stream: MediaStream | undefined;
   let recorder: MediaRecorder | undefined;
+  let pcmRecorder: PcmRecorder | undefined;
   let socket: WebSocket | undefined;
   let socketOpened = false;
   let finishTimer: ReturnType<typeof setTimeout> | undefined;
@@ -187,6 +212,7 @@ function startDictation(options: VoiceInputOptions, listener: VoiceListener, con
 
   function releaseMicrophone() {
     if (recorder && recorder.state !== "inactive") recorder.stop();
+    pcmRecorder?.stop();
     stream?.getTracks().forEach((track) => track.stop());
   }
 
@@ -245,21 +271,58 @@ function startDictation(options: VoiceInputOptions, listener: VoiceListener, con
     finishTimer = setTimeout(complete, stopTimeoutMs);
   }
 
+  /** Запись закончена, последний кусок ушёл: просим закрепить всё сказанное. Ответ — закреплённые слова и метка `<fin>`. */
+  const askToFinalize = () => enqueueSend(() => socket!.send(JSON.stringify(buildFinalizeMessage())));
+
   function startRecorder(maxSessionSeconds: number) {
     const activeSocket = socket!;
     const format = pickRecorderFormat(RecorderClass!);
     const activeRecorder = new RecorderClass!(stream!, format ? { mimeType: format } : undefined);
-    maxSessionSecondsInUse = maxSessionSeconds;
     recorder = activeRecorder;
     activeRecorder.addEventListener("dataavailable", (event) => {
       const chunk = event.data;
       if (chunk.size === 0) return;
       enqueueSend(async () => activeSocket.send(await chunk.arrayBuffer()));
     });
-    // Запись закончена, последний кусок ушёл: просим Soniox закрепить всё сказанное. Ответ — закреплённые слова и метка `<fin>`.
-    activeRecorder.addEventListener("stop", () => enqueueSend(() => activeSocket.send(JSON.stringify(buildFinalizeMessage()))));
+    activeRecorder.addEventListener("stop", askToFinalize);
     activeRecorder.addEventListener("error", () => fail("other"));
     activeRecorder.start(options.chunkMs ?? DEFAULT_CHUNK_MS);
+    recordingStarted(maxSessionSeconds);
+  }
+
+  /** Сырой звук запускается не сразу: пока ждём, диктовку могли отменить. */
+  async function startRawRecorder(sampleRate: number, maxSessionSeconds: number) {
+    pcmRecorder = startPcmRecorder({
+      stream: stream!,
+      sampleRate,
+      chunkMs: options.chunkMs ?? DEFAULT_CHUNK_MS,
+      AudioContext: AudioContextClass!,
+      AudioWorkletNode: WorkletNodeClass!,
+      onChunk: (chunk) => enqueueSend(() => socket!.send(chunk)),
+      // Незапустившийся захват закреплять нечего.
+      onStop: () => {
+        if (pcmRecorder) askToFinalize();
+      },
+    });
+    await pcmRecorder.started;
+    if (!isEnded()) recordingStarted(maxSessionSeconds);
+  }
+
+  /**
+   * Сырой звук не запустился (чаще всего его запретила CSP страницы): говорим серверу, он готовится к обычной записи,
+   * распознаёт её целиком и присылает «готово» ещё раз. Соединение то же: второе тратило бы лимит диктовок.
+   */
+  function recordWithoutPcm() {
+    if (isEnded()) return;
+    rawCapture.blocked = true;
+    const failed = pcmRecorder;
+    pcmRecorder = undefined;
+    failed?.stop();
+    enqueueSend(() => socket!.send(JSON.stringify({ type: "pcm_unavailable" })));
+  }
+
+  function recordingStarted(maxSessionSeconds: number) {
+    maxSessionSecondsInUse = maxSessionSeconds;
     phase = "recording";
     limitTimer = setTimeout(() => {
       if (phase !== "recording") return;
@@ -290,7 +353,10 @@ function startDictation(options: VoiceInputOptions, listener: VoiceListener, con
       socketOpened = true;
       try {
         if (session) beginRecording(session);
-        else socket!.send(JSON.stringify({ audio_format: "auto", ...(languages && { language_hints: languages }) }));
+        else {
+          const canSendPcm = AudioContextClass && WorkletNodeClass && !rawCapture.blocked;
+          socket!.send(JSON.stringify({ audio_format: "auto", can_wait_text: true, ...(languages && { language_hints: languages }), ...(canSendPcm && { can_send_pcm: true }) }));
+        }
       } catch {
         fail("other");
       }
@@ -303,7 +369,9 @@ function startDictation(options: VoiceInputOptions, listener: VoiceListener, con
         if (ready) {
           try {
             polishOffered = ready.polish;
-            startRecorder(ready.maxSessionSeconds);
+            stopTimeoutMs = Math.max(stopTimeoutMs, ready.finalizeTimeoutMs);
+            if (ready.pcmSampleRate === undefined) startRecorder(ready.maxSessionSeconds);
+            else startRawRecorder(ready.pcmSampleRate, ready.maxSessionSeconds).catch(recordWithoutPcm);
           } catch {
             fail("other");
           }
