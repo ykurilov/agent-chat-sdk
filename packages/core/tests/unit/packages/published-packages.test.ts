@@ -21,9 +21,10 @@ const published = ["packages", "skins"].flatMap((group) =>
 );
 
 describe("публикуемые пакеты", () => {
-  it("найдены все двадцать пять пакетов", () => {
-    expect(published).toHaveLength(25);
+  it("найдены все двадцать шесть пакетов", () => {
+    expect(published).toHaveLength(26);
     expect(published.map(({ name }) => name)).toContain("@ykurilov/agent-chat-skin-oduvanchik");
+    expect(published.map(({ name }) => name)).toContain("@ykurilov/agent-chat-skin-rassvet");
   });
 
   it.each(published.map((manifest) => [manifest.name, manifest] as const))("%s требует Node 22 и новее: встроенный WebSocket есть только там", (_name, manifest) => {

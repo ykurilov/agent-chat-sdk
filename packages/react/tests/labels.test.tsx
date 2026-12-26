@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChatLabelsProvider, englishLabels, russianLabels, useChatLabels, voiceErrorText } from "../src/labels";
+import type { ChatLabels } from "../src/labels";
 import { stubSkin } from "./support/stub-skin";
 
 function SendAndStop() {
@@ -55,8 +56,26 @@ describe("словарь надписей", () => {
     expect(screen.getByText("картинка")).toBeTruthy();
   });
 
+  it("словарь без надписей деталей получает их на своём языке, а своя замена меняет только одну", () => {
+    function Parts() {
+      const { parts } = useChatLabels();
+      return <p>{[parts.download, parts.removeFile("a.pdf"), parts.fileSize(1_572_864), parts.fileSize(10)].join(" | ")}</p>;
+    }
+    const shown = (labels: ChatLabels) => {
+      const { container, unmount } = render(<ChatLabelsProvider labels={labels}><Parts /></ChatLabelsProvider>);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    const { parts: _russian, locale: _locale, ...ownLabels } = russianLabels;
+    const { parts: _english, ...ownEnglish } = englishLabels;
+    expect(shown(ownLabels)).toBe("Скачать | Убрать a.pdf | 1,5 МБ | 1 КБ");
+    expect(shown(ownEnglish)).toBe("Download | Remove a.pdf | 1.5 MB | 1 KB");
+    expect(shown({ ...russianLabels, parts: { download: "Забрать" } })).toBe("Забрать | Убрать a.pdf | 1,5 МБ | 1 КБ");
+  });
+
   it("русские надписи по умолчанию: все литералы на месте", () => {
-    const { reasoningDone, thinkingElapsed, toolRunning, toolDone, toolError, approvalRequested, branchPosition, spendingWarning, spendingExhausted, spendingMessagesLeft, spendingMessagesExhausted, chatListRowMenu, chatListDeleteBody, voiceDialog, memoryCount, memoryShownHint, memoryEditNote, memoryDeleteNote, memoryGroupLabel, memoryDeleteBody, memoryClearBody, memoryMergeDate, memoryMergeRevertFor, widgets, diagram, demo, images, videos, viewer, voice, helpers, tasks, notices, messengerStatus, workView, voiceErrors, uploadProgress, uploadRetry, toolRepeatedSpoken, ...texts } = russianLabels;
+    const { reasoningDone, thinkingElapsed, toolRunning, toolDone, toolError, approvalRequested, branchPosition, spendingWarning, spendingExhausted, spendingMessagesLeft, spendingMessagesExhausted, chatListRowMenu, chatListDeleteBody, voiceDialog, memoryCount, memoryShownHint, memoryEditNote, memoryDeleteNote, memoryGroupLabel, memoryDeleteBody, memoryClearBody, memoryMergeDate, memoryMergeRevertFor, widgets, diagram, demo, images, videos, viewer, voice, helpers, tasks, notices, messengerStatus, workView, parts, voiceErrors, uploadProgress, uploadRetry, toolRepeatedSpoken, ...texts } = russianLabels;
     const { interruptedMark, ...dialogTexts } = voiceDialog;
     expect(demo.loading).toBe("Готовлю демонстрацию…");
     const info = { scope: "user" as const, period: "month" as const, share: 0.8, resetsAt: new Date("2026-11-01T00:00:00Z") };

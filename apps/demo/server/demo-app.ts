@@ -402,7 +402,7 @@ export async function createDemoApp(options: DemoAppOptions) {
 
   // Имитация сбоя выбирается в настройках стенда и приходит cookie; она действует на ход, начатый этим запросом.
   const app = new Hono();
-  app.get("/api/health", (c) => c.json({ ok: true, model: options.model }));
+  app.get("/api/health", (c) => c.json({ ok: true, model: options.model, spendingLimits: Boolean(spending) }));
   // Замер задержки (SC-001): когда заглушка отдала первый кусок текста на этот вопрос.
   if (mock) app.get("/api/demo/first-text-at", (c) => c.json({ at: firstTextAt(c.req.query("question") ?? "") }));
   if (mock) app.post("/api/demo/tool-call/:id/release", (c) => c.json({ released: releaseMockToolCall(c.req.param("id")) }));

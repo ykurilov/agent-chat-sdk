@@ -1,11 +1,17 @@
 import { AgentPanel } from "@ykurilov/agent-chat-skin-oduvanchik/chat";
 import { AgentPanelProvider } from "@ykurilov/agent-chat-react/panel";
 import type { BrowserToolImplementations } from "@ykurilov/agent-chat-react/panel";
+import { rassvetSkin } from "@ykurilov/agent-chat-skin-rassvet";
 import { tandemSkin } from "@ykurilov/agent-chat-skin-tandem";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { demoBrowserTools } from "../../shared/demo-browser-tools";
+import { useDemoLimits } from "../use-demo-limits";
 import { TaskCardPage } from "./task-card-page";
 import { TaskListPage } from "./task-list-page";
+
+const panelSkins = { tandem: tandemSkin, rassvet: rassvetSkin };
+const chosenSkin = new URLSearchParams(location.search).get("skin");
+const panelSkin = chosenSkin === "tandem" || chosenSkin === "rassvet" ? panelSkins[chosenSkin] : undefined;
 
 /** Адрес списка; карточка — `/panel-app/tasks/<id>`. */
 export const panelAppPath = "/panel-app";
@@ -21,6 +27,7 @@ function currentPath(): string {
  */
 export function PanelAppRoot({ api, userKey }: { api: string; userKey: string }) {
   const [path, setPath] = useState(currentPath);
+  const spendingLimits = useDemoLimits();
   const [mode, setMode] = useState<"overlay" | "push">("overlay");
 
   useEffect(() => {
@@ -51,7 +58,7 @@ export function PanelAppRoot({ api, userKey }: { api: string; userKey: string })
       ) : (
         <TaskListPage mode={mode} onModeChange={setMode} navigate={navigate} />
       )}
-      <AgentPanel skin={new URLSearchParams(location.search).get("skin") === "tandem" ? tandemSkin : undefined} spendingLimits />
+      <AgentPanel skin={panelSkin} spendingLimits={spendingLimits} />
     </AgentPanelProvider>
   );
 }

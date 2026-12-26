@@ -1,5 +1,12 @@
 # @ykurilov/agent-chat-image-library
 
+## 0.130.0
+
+### Patch Changes
+
+- Updated dependencies [ecacbc1]
+  - @ykurilov/agent-chat-react@0.130.0
+
 ## 0.129.0
 
 ### Patch Changes

@@ -157,6 +157,50 @@ export interface MessengerStatusLabels {
   waitingForApproval: string;
 }
 
+/** Надписи готовых деталей скина: файлы, варианты, код и таблицы в ответе, календарь (договор скина, версия 43). */
+export interface PartsLabels {
+  /** Убрать вложение из поля ввода. */
+  remove: string;
+  removeFile: (fileName: string) => string;
+  /** Файл держат над полем ввода. */
+  dropHere: string;
+  fileLoading: string;
+  fileNotLoaded: string;
+  fileSize: (bytes: number) => string;
+  download: string;
+  /** Имя ссылки на файл для диктора; `size` — уже готовая надпись размера. */
+  downloadFile: (fileName: string, size?: string) => string;
+  modelsLoading: string;
+  /** Модель ещё не выбрана. */
+  modelChoose: string;
+  /** Имена переключателей вариантов у сообщения человека и у ответа. */
+  messageVersions: string;
+  answerVersions: string;
+  /** Пояснение под полем правки сообщения. */
+  editHint: string;
+  /** Сохраняют пустую правку. */
+  editEmpty: string;
+  /** На вопрос агента уже нельзя ответить. */
+  questionClosed: string;
+  /** Для диктора: шаг в списке сделанного не получился. */
+  stepFailed: string;
+  /** Для диктора: пункт списка дел в ответе. */
+  todoDone: string;
+  todoLeft: string;
+  /** Имя таблицы для диктора; `columns` — названия столбцов через запятую. */
+  table: (columns: string) => string;
+  tableWriting: string;
+  /** Имя блока кода для диктора. */
+  code: (language?: string) => string;
+  codeWriting: string;
+  /** Картинка с чужого сайта, пока её не попросили показать. */
+  foreignImage: (site: string) => string;
+  foreignImageShow: string;
+  /** Стрелки календаря в поле даты. */
+  calendarEarlier: string;
+  calendarLater: string;
+}
+
 /** Надписи простого вида работы агента (`workView: "simple"`, договор скина, версия 23). */
 export interface WorkViewLabels {
   /** Шаг идёт, а фразы для инструмента нет: «Работаю». Без многоточия: его добавляет `live`. */
@@ -508,6 +552,8 @@ export interface ChatLabels {
   notices?: Partial<NoticeLabels>;
   messengerStatus?: Partial<MessengerStatusLabels>;
   workView?: Partial<WorkViewLabels>;
+  /** Нет в своём словаре — русские надписи, а при `locale: "en"` английские. */
+  parts?: Partial<PartsLabels>;
 }
 
 const periodPhrases = { month: " на месяц", week: " на неделю", day: " на день", none: "" } as const;
@@ -534,7 +580,7 @@ const resetPhrase = (info: SpendingInfo) => (info.resetsAt ? `, обновитс
 const mergeDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Словарь, в котором есть и необязательные надписи: их подставляет `ChatLabelsProvider`. */
-export type ResolvedChatLabels = Omit<ChatLabels, "errors" | "widgets" | "diagram" | "demo" | "images" | "videos" | "viewer" | "voice" | "helpers" | "tasks" | "notices" | "messengerStatus" | "workView" | "composerSettings" | "welcome" | "history"> &
+export type ResolvedChatLabels = Omit<ChatLabels, "errors" | "widgets" | "diagram" | "demo" | "images" | "videos" | "viewer" | "voice" | "helpers" | "tasks" | "notices" | "messengerStatus" | "workView" | "parts" | "composerSettings" | "welcome" | "history"> &
   Required<
     Pick<
       ChatLabels,
@@ -557,6 +603,7 @@ export type ResolvedChatLabels = Omit<ChatLabels, "errors" | "widgets" | "diagra
     notices: NoticeLabels;
     messengerStatus: MessengerStatusLabels;
     workView: WorkViewLabels;
+    parts: PartsLabels;
   };
 
 /**
@@ -743,6 +790,67 @@ export const englishWorkLabels: Pick<ResolvedChatLabels, "helpers" | "tasks" | "
   },
 };
 
+const megabyte = 1024 * 1024;
+const kilobytes = (bytes: number) => Math.max(1, Math.round(bytes / 1024));
+
+const russianParts: PartsLabels = {
+  remove: "Убрать",
+  removeFile: (fileName) => `Убрать ${fileName}`,
+  dropHere: "Отпустите, чтобы приложить",
+  fileLoading: "Загружаю",
+  fileNotLoaded: "Не загрузился",
+  fileSize: (bytes) => (bytes >= megabyte ? `${(bytes / megabyte).toFixed(1).replace(".", ",")} МБ` : `${kilobytes(bytes)} КБ`),
+  download: "Скачать",
+  downloadFile: (fileName, size) => `Скачать ${fileName}${size ? `, ${size}` : ""}`,
+  modelsLoading: "Загружаю модели",
+  modelChoose: "Выберите модель",
+  messageVersions: "Варианты сообщения",
+  answerVersions: "Варианты ответа",
+  editHint: "Ответ напишется заново, прежний останется рядом.",
+  editEmpty: "Напишите хотя бы слово.",
+  questionClosed: "Вопрос закрыт",
+  stepFailed: "не вышло",
+  todoDone: "Сделано",
+  todoLeft: "Не сделано",
+  table: (columns) => `Таблица: ${columns}`,
+  tableWriting: "Собираю таблицу",
+  code: (language) => (language ? `Код, ${language}` : "Код"),
+  codeWriting: "Пишу",
+  foreignImage: (site) => `Картинка с ${site}`,
+  foreignImageShow: "Показать",
+  calendarEarlier: "Раньше",
+  calendarLater: "Позже",
+};
+
+const englishParts: PartsLabels = {
+  remove: "Remove",
+  removeFile: (fileName) => `Remove ${fileName}`,
+  dropHere: "Drop to attach",
+  fileLoading: "Uploading",
+  fileNotLoaded: "Didn’t upload",
+  fileSize: (bytes) => (bytes >= megabyte ? `${(bytes / megabyte).toFixed(1)} MB` : `${kilobytes(bytes)} KB`),
+  download: "Download",
+  downloadFile: (fileName, size) => `Download ${fileName}${size ? `, ${size}` : ""}`,
+  modelsLoading: "Loading models",
+  modelChoose: "Choose a model",
+  messageVersions: "Message versions",
+  answerVersions: "Reply versions",
+  editHint: "The reply will be written again, the previous one stays next to it.",
+  editEmpty: "Write at least a word.",
+  questionClosed: "Question closed",
+  stepFailed: "didn’t work",
+  todoDone: "Done",
+  todoLeft: "Not done",
+  table: (columns) => `Table: ${columns}`,
+  tableWriting: "Building the table",
+  code: (language) => (language ? `Code, ${language}` : "Code"),
+  codeWriting: "Writing",
+  foreignImage: (site) => `Image from ${site}`,
+  foreignImageShow: "Show",
+  calendarEarlier: "Earlier",
+  calendarLater: "Later",
+};
+
 export const russianLabels: ResolvedChatLabels = {
   locale: "ru",
   welcome: { title: "С чего начнём?", description: "Задайте вопрос или опишите задачу." },
@@ -751,6 +859,7 @@ export const russianLabels: ResolvedChatLabels = {
   notices: russianNotices,
   messengerStatus: russianMessengerStatus,
   workView: russianWorkView,
+  parts: russianParts,
   composerSettings: { levels: { off: "Выкл", on: "Вкл", minimal: "Минимум", low: "Низко", medium: "Средне", high: "Высоко", max: "Максимум" }, model: "Модель", reasoning: "Рассуждения", tools: "Инструменты", settings: "Настройки ответа", done: "Готово", via: "Через", search: "Найти модель", showReasoning: "Показывать ход мысли", project: "Проект", file: "Файл", image: "Картинка", textModels: "Текстовые задачи", imageModels: "Текст и изображения", models: "Модели", noResults: "Ничего не найдено", price: "USD за миллион токенов", input: "вход", output: "выход" },
   composerPlaceholder: "Напишите сообщение",
   composerLabel: "Сообщение",
@@ -1090,6 +1199,7 @@ export const englishLabels: ResolvedChatLabels = {
   welcome: { title: "Where shall we start?", description: "Ask a question or describe a task." },
   ...englishWorkLabels,
   workView: englishWorkViewLabels,
+  parts: englishParts,
   composerSettings: { levels: { off: "Off", on: "On", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", max: "Max" }, model: "Model", reasoning: "Reasoning", tools: "Tools", settings: "Response settings", done: "Done", via: "Via", search: "Find model", showReasoning: "Show reasoning", project: "Project", file: "File", image: "Image", textModels: "Text tasks", imageModels: "Text and images", models: "Models", noResults: "No results", price: "USD per million tokens", input: "input", output: "output" },
   composerPlaceholder: "Write a message",
   composerLabel: "Message",
@@ -1439,6 +1549,7 @@ export function ChatLabelsProvider({ labels, children }: { labels: ChatLabels; c
       notices: { ...russianLabels.notices, ...labels.notices },
       messengerStatus: { ...russianLabels.messengerStatus, ...labels.messengerStatus },
       workView: { ...russianLabels.workView, ...labels.workView },
+      parts: { ...(labels.locale?.startsWith("en") ? englishLabels : russianLabels).parts, ...labels.parts },
     }),
     [labels],
   );

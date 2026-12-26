@@ -1,5 +1,11 @@
 # @ykurilov/agent-chat-skills
 
+## 0.130.0
+
+### Patch Changes
+
+- @ykurilov/agent-chat-core@0.130.0
+
 ## 0.129.0
 
 ### Patch Changes

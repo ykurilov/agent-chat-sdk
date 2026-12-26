@@ -20,6 +20,7 @@
 | `@ykurilov/agent-chat-react` | браузер | поведение чата без внешнего вида: `AgentChat`, словарь надписей |
 | `@ykurilov/agent-chat-skin-oduvanchik` | браузер | стандартный UI `/chat`: Одуванчик по умолчанию, явный скин имеет приоритет |
 | `@ykurilov/agent-chat-skin-tandem` | браузер | внешний вид в дизайн-системе Тандем (её пакет `@ykurilov/tandem-ui` ставится вместе со скином) |
+| `@ykurilov/agent-chat-skin-rassvet` | браузер | внешний вид в дизайн-системе Рассвет, только светлая тема (её пакет `@ykurilov/rassvet` ставится вместе со скином) |
 | `@ykurilov/agent-chat-web-tools` | сервер (подпуть `/labels` — браузер) | по желанию: инструменты агента «поиск в интернете», «чтение страницы», «скриншот» на Firecrawl |
 | `@ykurilov/agent-chat-history-search` | сервер (подпуть `/labels` — браузер) | по желанию: инструмент агента «поиск по старой переписке» (нужен, когда история сжимается) |
 | `@ykurilov/agent-chat-voice` | браузер; подпуть `/server` — сервер | по желанию: голосовой ввод через Soniox, ElevenLabs или OpenAI-совместимый сервис, кнопка микрофона в поле ввода |
@@ -731,6 +732,8 @@ pnpm add @ykurilov/agent-chat-skin-oduvanchik "@tandem/ui@npm:@ykurilov/tandem-u
 
 **Другой скин.** Передайте `skin={tandemSkin}` или собственный объект. Для Тандема установите `@ykurilov/agent-chat-skin-tandem`, используйте `@import "@tandem/ui/styles.css";` вместо CSS Одуванчика и `@source` на его `dist` вместо `agent-chat-skin-oduvanchik/dist`. Две глобальные палитры одновременно не подключаются. Класс `dark` включает тему Тандема.
 
+**Скин «Рассвет».** Только светлая тема, Tailwind не нужен. Установите `@ykurilov/agent-chat-skin-rassvet`, вместо всего CSS выше подключите `@import "@ykurilov/agent-chat-skin-rassvet/styles.css";`, экраны берите из `@ykurilov/agent-chat-skin-rassvet/chat`. [Подробнее](#скин-рассвет).
+
 **Переход со старого API.** Импорты экранов из `@ykurilov/agent-chat-react` и `/panel` остаются API с обязательным `skin`. Обновление пакетов само не перекрасит приложение с явным Тандемом. Для стандартного вида замените импорт экрана на `@ykurilov/agent-chat-skin-oduvanchik/chat`, уберите явный Тандем и замените CSS. Провайдеры, хуки и типы договора остаются в React. Данные и сервер не меняются.
 
 **Ограничения.** Во время ответа Одуванчик показывает «Стоп» и позволяет отправить поправку при серверном праве `steer`. Песочница использует официальный `/sandbox` Одуванчика (см. [песочницу](sandbox.md)). Редактор `flows` поддерживает официальный скин Одуванчика из `/flows`; административные расширения `messengers`, `skills`, `mcp`, `client-card` сохраняют отдельные скины Тандема. Это не полная замена всех административных экранов. [Состав и ограничения](../skins/oduvanchik/README.md).
@@ -834,7 +837,7 @@ const skin = { ...oduvanchikSkin, ToolCallRow: MyToolCallRow };
 То же у `Reasoning` (рассуждения агента).
 
 Какие данные получает каждый компонент — в типе `ChatSkin` (`packages/react/src/skin-contract.ts`) и в описаниях
-последних версий договора ([версия 28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
+последних версий договора ([версия 43](./skin-v43.md), [42](./skin-v42.md), [41](./skin-v41.md), [40](./skin-v40.md), [28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
 [contracts/compaction-and-search.md](contracts/compaction-and-search/compaction-and-search.md). Свой `Composer` получает `modelChoice`
 (меню моделей и уровни рассуждений); если он его не рисует, выбора модели в чате нет.
 Живой пример — `apps/demo/src/custom-tool-call-row.tsx` и переключатель «Свой ToolCallRow» в демо.
@@ -920,6 +923,7 @@ import { ChatLabelsProvider, russianLabels } from "@ykurilov/agent-chat-react";
 в [дополнении к нему](contracts/fast-feed-and-liveness/labels.md). Четыре ключа голоса — `voiceStart`, `voiceStop`, `voiceConnecting`, `voiceErrors` (по видам ошибок, включая `rate_limited` и `time_limit`) — в
 [contracts/voice.md](contracts/voice-input/voice.md). Если вы
 написали словарь целиком, а не через `{ ...russianLabels, … }`, добавьте в него все новые ключи.
+Надписи готовых деталей скина («Скачать», «Убрать», стрелки календаря) — необязательная группа `parts`, [договор 43](skin-v43.md).
 
 ### Живая надпись «думает»
 
@@ -2288,6 +2292,24 @@ pnpm update "@ykurilov/agent-chat-*" --latest
 | Next.js: ответ на `POST …/messages` приходит целиком в конце | в файле маршрута нет `dynamic = "force-dynamic"`, либо перед приложением стоит прокси, буферизующий ответ (для nginx — `proxy_buffering off`) |
 | Next.js: `404` на всех адресах чата | путь файла маршрута не совпадает с `basePath` (в том числе с `basePath` из `next.config`) |
 | Next.js: после правки кода в `next dev` идущий ответ пропал | обработчик создаётся заново при перезагрузке модуля: держите его в `globalThis` |
+
+## Скин Рассвет
+
+```bash
+pnpm add @ykurilov/agent-chat-skin-rassvet
+```
+
+```css
+@import "@ykurilov/agent-chat-skin-rassvet/styles.css";
+```
+
+```tsx
+import { ChatWorkspace } from "@ykurilov/agent-chat-skin-rassvet/chat";
+```
+
+`AgentChat`, `ChatWorkspace` и `AgentPanel` из `/chat` используют Рассвет без `skin`. Для экранов из `@ykurilov/agent-chat-react` передайте `rassvetSkin` из корня пакета, для `AgentMemory` — `rassvetMemorySkin`.
+
+Тема только светлая. CSS задаёт стили всей страницы, вместе с CSS другого скина его не подключают. Голосового диалога, `composerOptions`, `AppShellChatWorkspace` и экранов песочницы, сценариев, навыков, MCP и мессенджеров в этом скине нет. Часть экранов пока выглядит просто. [Полный список ограничений](../skins/rassvet/README.md#ограничения).
 
 ## Скин Одуванчик
 

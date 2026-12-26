@@ -1,5 +1,6 @@
 import { ChatWorkspace } from "@ykurilov/agent-chat-skin-oduvanchik/chat";
 import { oduvanchikSkin } from "@ykurilov/agent-chat-skin-oduvanchik";
+import { rassvetSkin } from "@ykurilov/agent-chat-skin-rassvet";
 import { Button } from "@tandem/ui";
 import { attachmentsClient } from "@ykurilov/agent-chat-attachments/react";
 import { diagramsClient } from "@ykurilov/agent-chat-diagrams";
@@ -33,6 +34,7 @@ import { MemoryPage } from "./memory-page";
 import { LessonPage, lessonPath } from "./lesson-page";
 import { PanelAppRoot, panelAppPath } from "./panel-app/panel-app-root";
 import { SettingsPanel } from "./settings-panel";
+import { useDemoLimits } from "./use-demo-limits";
 
 const api = "/api/chat";
 const voice = createVoiceInput({ api: "/api/voice", mode: "relay" });
@@ -97,6 +99,7 @@ export function App() {
   const [simpleWorkView, setSimpleWorkView] = useState(readSimpleWorkView);
   const [liveness] = useState(readLiveness);
   const [initialChatId] = useState(chatIdFromUrl);
+  const spendingLimits = useDemoLimits();
   const view =
     location.pathname === memoryPath
       ? "memory"
@@ -116,9 +119,9 @@ export function App() {
   // Замена одного компонента скина: остальные остаются теми же, поведение чата не трогается.
   const skin = useMemo<(ChatSkin & ChatListSkin) | undefined>(
     () => {
-      const explicitTandem = new URLSearchParams(location.search).get("skin") === "tandem";
-      const base = explicitTandem ? tandemSkin : oduvanchikSkin;
-      return customToolRow ? { ...base, ToolCallRow: CustomToolCallRow } : explicitTandem ? tandemSkin : undefined;
+      const name = new URLSearchParams(location.search).get("skin");
+      const chosen = name === "tandem" ? tandemSkin : name === "rassvet" ? rassvetSkin : undefined;
+      return customToolRow ? { ...(chosen ?? oduvanchikSkin), ToolCallRow: CustomToolCallRow } : chosen;
     },
     [customToolRow],
   );
@@ -218,7 +221,7 @@ export function App() {
               messageActions={demoMessageActions}
               composerActions={demoComposerActions}
               appEvents={demoAppEvents}
-              spendingLimits
+              spendingLimits={spendingLimits}
               workView={simpleWorkView ? "simple" : "detailed"}
               stepPhrases={demoStepPhrases}
             />

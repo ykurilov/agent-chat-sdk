@@ -28,7 +28,8 @@
       "@ykurilov/agent-chat-reply-check",
       "@ykurilov/agent-chat-skills",
       "@ykurilov/agent-chat-mcp",
-      "@ykurilov/agent-chat-skin-oduvanchik"
+      "@ykurilov/agent-chat-skin-oduvanchik",
+      "@ykurilov/agent-chat-skin-rassvet"
     ]
   ],
   "linked": [],

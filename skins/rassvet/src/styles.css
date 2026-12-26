@@ -1,0 +1,86 @@
+@import "@ykurilov/rassvet/styles.css";
+
+/*
+ * Раскладка чата и простая разметка временных частей. Вид деталей задаёт пакет «Рассвет»; здесь только места и
+ * переменные --rv-*. Скин светлый: тёмной темы нет.
+ */
+.rassvet-chat, .rassvet-workspace, .rassvet-panel, .rassvet-memory { color: var(--rv-ink); font: var(--rv-read); color-scheme: light; }
+.rassvet-chat { height: 100%; min-height: 0; background: var(--rv-sheet); }
+.rassvet-column { width: min(var(--rv-column), 100% - 48px); margin-inline: auto; }
+.rassvet-header { display: flex; align-items: center; gap: 12px; padding-block: 16px; }
+.rassvet-header > :first-child { flex: 1; min-width: 0; margin: 0; font: var(--rv-lead); color: var(--rv-loud); }
+.rassvet-notice-slot { padding-bottom: 12px; }
+.rassvet-notice-slot:has(> [data-spending-empty]:only-child) { padding-bottom: 0; }
+.rassvet-not-found { display: grid; place-items: center; height: 100%; }
+.rassvet-not-found h1 { font: var(--rv-lead); color: var(--rv-loud); }
+
+.rassvet-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rassvet-hint { margin: 0; font: var(--rv-note); color: var(--rv-hint); overflow-wrap: anywhere; }
+.rassvet-hint:empty, .rassvet-fault:empty { display: none; }
+.rassvet-loud { color: var(--rv-loud); overflow-wrap: anywhere; }
+.rassvet-fault { margin: 0; font: var(--rv-ui); color: var(--rv-fix); overflow-wrap: anywhere; }
+.rassvet-said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rassvet-bare { display: contents; }
+.rassvet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.rassvet-card { display: grid; gap: 12px; margin-block: 12px; padding: 16px; border: 1px solid var(--rv-line); border-radius: 12px; background: var(--rv-paper); }
+.rassvet-question { margin-block: 12px; }
+.rassvet-card.rassvet-row { display: flex; }
+
+.rassvet-mine-note { margin-top: 4px; text-align: right; }
+.rassvet-editor { display: grid; gap: 8px; width: 100%; }
+.rassvet-editor :is(textarea, input), .rassvet-list input { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--rv-edge); border-radius: 8px; background: var(--rv-paper); color: var(--rv-loud); font: var(--rv-read); }
+
+.rassvet-live { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rassvet-details { display: grid; gap: 8px; padding: 8px 0 8px 12px; border-left: 1px solid var(--rv-line); font: var(--rv-ui); }
+.rassvet-details img { max-width: 100%; max-height: 320px; }
+.rassvet-details pre { max-height: 240px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rassvet-card dl { max-height: 240px; margin: 0; overflow-y: auto; font: var(--rv-ui); }
+.rassvet-card dt { color: var(--rv-hint); }
+.rassvet-card dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.rassvet-open { display: block; width: 100%; cursor: zoom-in; }
+.rassvet-svg { display: block; overflow-x: auto; }
+.rassvet-svg svg { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+.rassvet-video { margin: 12px 0; }
+.rassvet-frame { aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--rv-rail); }
+.rassvet-frame > * { display: grid; place-items: center; width: 100%; height: 100%; border: 0; }
+.rassvet-frame img { width: 100%; height: 100%; object-fit: cover; }
+.rassvet-viewer { box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 16px; border: 0; background: var(--rv-sheet); overflow: auto; }
+.rassvet-viewer > img { display: block; max-width: 100%; max-height: calc(100dvh - 80px); margin: auto; }
+
+.rassvet-composer { display: grid; gap: 8px; }
+
+.rassvet-workspace { display: flex; height: 100%; min-height: 0; background: var(--rv-sheet); }
+.rassvet-main { flex: 1; min-width: 0; min-height: 0; height: 100%; }
+.rassvet-side { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; width: 288px; padding: 16px 12px; overflow-y: auto; border-right: 1px solid var(--rv-line); background: var(--rv-rail); }
+.rassvet-side h2 { margin: 0; font: var(--rv-note); color: var(--rv-hint); }
+.rassvet-bar { flex-wrap: nowrap; padding: 6px 12px; border-bottom: 1px solid var(--rv-line); }
+.rassvet-bar > h2, .rassvet-bar > .rassvet-loud { flex: 1; min-width: 0; margin: 0; overflow: hidden; font: var(--rv-ui); color: var(--rv-loud); text-overflow: ellipsis; white-space: nowrap; }
+.rassvet-list { display: grid; gap: 8px; }
+.rassvet-list ul { margin: 0; padding: 0; list-style: none; }
+.rassvet-list li { display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.rassvet-list li:hover { background: var(--rv-soft); }
+.rassvet-list li:has(> [aria-current]) { background: var(--rv-open); }
+.rassvet-list li > button { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; overflow: hidden; font: var(--rv-ui); color: var(--rv-loud); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+
+.rassvet-launcher { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 30; display: flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--rv-edge); border-radius: 22px; background: var(--rv-paper); color: var(--rv-loud); font: var(--rv-ui); cursor: pointer; }
+.rassvet-panel { position: fixed; inset-block: 0; right: 0; z-index: 40; box-sizing: border-box; display: flex; flex-direction: column; width: var(--agent-panel-width); border-left: 1px solid var(--rv-line); background: var(--rv-sheet); }
+.rassvet-panel[hidden] { display: none; }
+.rassvet-panel[data-mode="overlay"] { box-shadow: var(--rv-cast-dialog); }
+.rassvet-panel-body { position: relative; flex: 1; min-height: 0; }
+.rassvet-panel-list { position: absolute; inset: 0; padding: 12px; overflow-y: auto; background: var(--rv-sheet); }
+
+.rassvet-memory { display: grid; gap: 12px; padding-block: 24px; }
+.rassvet-memory :is(h2, h3, h4, h5, h6) { margin: 0; font: var(--rv-lead); color: var(--rv-loud); }
+.rassvet-memory-group .rassvet-memory-group { padding-left: 12px; border-left: 1px solid var(--rv-line); }
+.rassvet-memory-group .rassvet-said { flex: 1; min-width: 0; }
+
+@media (max-width: 760px) {
+  .rassvet-column { width: calc(100% - 40px); }
+}
+@media (max-width: 47.99rem) {
+  .rassvet-workspace { flex-direction: column; }
+}
+@media (max-width: 640px) {
+  .rassvet-panel { width: 100%; }
+}

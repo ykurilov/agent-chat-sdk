@@ -5,7 +5,7 @@
 
 Стандарт приложения с историей — `AppShellChatWorkspace` из `@ykurilov/agent-chat-skin-oduvanchik/chat`: [единый AppShell](../../docs/app-shell-chat.md). `ChatWorkspace.renderWorkspace(view)` даёт `children`, `activeTitle` и разрешённый `list` для своей оболочки без дублирования состояния. Прежний каркас используется, если renderWorkspace не передан.
 
-Стандартный экран SDK - `AgentChat`, `ChatWorkspace`, `AgentPanel` из `@ykurilov/agent-chat-skin-oduvanchik/chat`: без `skin` используется Одуванчик, явный скин имеет приоритет. [Подключение CSS и переход](../../skins/oduvanchik/README.md). Существующий импорт из React сам не меняет оформление приложения.
+Стандартный экран SDK - `AgentChat`, `ChatWorkspace`, `AgentPanel` из `@ykurilov/agent-chat-skin-oduvanchik/chat`: без `skin` используется Одуванчик, явный скин имеет приоритет. [Подключение CSS и переход](../../skins/oduvanchik/README.md). Те же три экрана в светлом скине «Рассвет» — из `@ykurilov/agent-chat-skin-rassvet/chat`: [подключение](../../skins/rassvet/README.md). Существующий импорт из React сам не меняет оформление приложения.
 
 ```tsx
 import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-chat-react";
@@ -19,7 +19,7 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   «Переделать ответ» и правка отправленного сообщения (вид рисует скин: `BranchSwitcher`, `MessageEditor`).
 - `skin` — компоненты по договору `ChatSkin`; любой можно заменить своим.
 - `liveness` — сроки живой связи (см. ниже); обычно не нужен.
-- Надписи — в словаре: `russianLabels`, `ChatLabelsProvider`, `useChatLabels()`.
+- Надписи — в словаре: `russianLabels`, `ChatLabelsProvider`, `useChatLabels()`. Надписи готовых деталей скина — необязательная группа `parts` ([docs/skin-v43.md](../../docs/skin-v43.md)).
 - Пока модель думает, надпись живая: фраза из `labels.thinkingPhrases` сменяется каждые 3–4 с, рядом время (`labels.thinkingElapsed`).
   Свой скин берёт их из `useThinkingStatus()`; диктору — постоянная `reasoningRunning`, меняющиеся фразы ему скрывать.
 - Шаг ответа молчит (договор v42, [docs/skin-v42.md](../../docs/skin-v42.md)): после показанных частей начался новый шаг,
@@ -27,6 +27,8 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   от начала шага: `useThinkingStatus(true, { from: "step" })`. Начало шага — у всех вызовов прошлого шага есть результат
   или пришла часть `step-start`. Та же строка, если в идущий ответ 5 с ничего не приходило (модель написала текст и молча
   готовит вызов): время — от последнего изменения ответа. Пока идёт вызов, ждёт человек или пишется раздумье — строки нет.
+- Варианты сообщения данными (договор v43, [docs/skin-v43.md](../../docs/skin-v43.md)): `UserMessage.branches` и `AgentMessage.branches` —
+  `{ position, count, onPrevious?, onNext? }` рядом с готовым `branchSwitcher`, для скина, чья деталь рисует стрелки сама.
 - Выбор модели: `AgentChat` сам грузит список (`GET …/models`) и передаёт скину `Composer` свойство `modelChoice`
   (меню провайдеров и моделей, уровни рассуждений). Сохраняет выбор `PUT …/:id/model`. Отдельно — хук `useModelChoice`.
 - `voice` — голосовой ввод из `@ykurilov/agent-chat-voice`; без него кнопки микрофона нет. Скину `Composer` уходит `voice`

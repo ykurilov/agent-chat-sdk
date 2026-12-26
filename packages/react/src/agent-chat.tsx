@@ -50,7 +50,7 @@ import { WidgetPart } from "./widgets/widget-part";
 import { helperCallViewOf, isHelperPart } from "./helpers/helper-call";
 import type { AttachmentsPlugin, ComposerAttachments, MessageAttachmentsView } from "./attachments-contract";
 import { uploadsInProgress, useSendAfterUpload } from "./send-after-upload";
-import type { AgentVideoView, ChatHeaderView, ChatSkin, DiagramColors, LiveDemoColors, MessageActionView, ModelChoiceView, ToolApprovalView, ToolCallState } from "./skin-contract";
+import type { AgentVideoView, BranchesView, ChatHeaderView, ChatSkin, DiagramColors, LiveDemoColors, MessageActionView, ModelChoiceView, ToolApprovalView, ToolCallState } from "./skin-contract";
 import { useAgentChat } from "./use-agent-chat";
 import { useModelChoice } from "./use-model-choice";
 import { useVoiceDictation } from "./use-voice-dictation";
@@ -460,10 +460,10 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
     },
     [selectBranch],
   );
-  // Готовые переключатели по сообщениям: тот же элемент не даёт `memo` сообщений с развилками сбрасываться на каждый кусок ответа.
-  const switchers = useMemo(() => new Map<string, ReactNode>(), [busy, capabilities.branches, forkByMessage, skin, switchBranch]);
+  // Переключатели по сообщениям, данными и готовым элементом: те же объекты не дают `memo` сообщений с развилками сбрасываться на каждый кусок ответа.
+  const switchers = useMemo(() => new Map<string, MessageBranches>(), [busy, capabilities.branches, forkByMessage, skin, switchBranch]);
   const switcherOf = useCallback(
-    (messageId: string): ReactNode => {
+    (messageId: string): MessageBranches | undefined => {
       const cached = switchers.get(messageId);
       if (cached !== undefined) return cached;
       const fork = forkByMessage.get(messageId);
@@ -473,16 +473,15 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
       if (position < 0) return undefined;
       const before = fork.siblingIds[position - 1];
       const after = fork.siblingIds[position + 1];
-      const element = (
-        <skin.BranchSwitcher
-          position={position + 1}
-          count={fork.siblingIds.length}
-          {...(!busy && before !== undefined && { onPrevious: () => void switchBranch(before) })}
-          {...(!busy && after !== undefined && { onNext: () => void switchBranch(after) })}
-        />
-      );
-      switchers.set(messageId, element);
-      return element;
+      const branches: BranchesView = {
+        position: position + 1,
+        count: fork.siblingIds.length,
+        ...(!busy && before !== undefined && { onPrevious: () => void switchBranch(before) }),
+        ...(!busy && after !== undefined && { onNext: () => void switchBranch(after) }),
+      };
+      const shown = { branches, branchSwitcher: <skin.BranchSwitcher {...branches} /> };
+      switchers.set(messageId, shown);
+      return shown;
     },
     [busy, capabilities.branches, forkByMessage, skin, switchBranch, switchers],
   );
@@ -523,8 +522,8 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
   const answerEditorOptions = answerEditor === true ? undefined : answerEditor;
   const renderMessage = useCallback(
     (message: AgentChatMessage, index: number) => {
-      if (correctionIds.has(message.id)) return <UserMessage skin={skin} message={message} describe={describeAttachments} branchSwitcher={undefined} pending />;
-      const branchSwitcher = switcherOf(message.id);
+      if (correctionIds.has(message.id)) return <UserMessage skin={skin} message={message} describe={describeAttachments} pending />;
+      const branching = switcherOf(message.id);
       // Поправки, доставленные в идущий ход: ответ до каждой из них — свой кусок, поправка — между кусками.
       const deliveredMarks = deliveredMarksOf(message);
       const NoticeView = skin.AgentNoticeView;
@@ -548,7 +547,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
             </>
           ) : (
             // Скин без плашек (v16): короткая строка из словаря, не пустой пузырь; править служебное сообщение нельзя.
-            <skin.UserMessage text={noticesAsText(notices, labels.notices)} {...(branchSwitcher && { branchSwitcher })} />
+            <skin.UserMessage text={noticesAsText(notices, labels.notices)} {...branching} />
           )
         ) : message.role === "user" ? (
           editingId === message.id ? (
@@ -568,7 +567,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
               skin={skin}
               message={message}
               describe={describeAttachments}
-              branchSwitcher={branchSwitcher}
+              {...branching}
               {...(canEdit && { onEdit: () => editing.open(message.id) })}
             />
           )
@@ -599,7 +598,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
             steered={steeredAnswerIds.has(message.id) || deliveredMarks.at(-1)?.index === message.parts.length - 1}
             expanded={expanded}
             status={busy && index === lastIndex ? "streaming" : (message.metadata?.status ?? "complete")}
-            branchSwitcher={branchSwitcher}
+            {...branching}
             {...(answerChains.continued.has(message.id) && { continued: true })}
             {...((answerChains.follows.has(message.id) || deliveredMarks.length > 0) && { followsPrevious: true })}
             {...(deliveredMarks.length > 0 && { partRange: [deliveredMarks.at(-1)!.index + 1, message.parts.length] as const })}
@@ -650,7 +649,6 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
                     steered
                     expanded={expanded}
                     status="complete"
-                    branchSwitcher={undefined}
                     continued
                     {...((markIndex > 0 || answerChains.follows.has(message.id)) && { followsPrevious: true })}
                     onApproval={respondToApproval}
@@ -664,7 +662,7 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
                     widgetPendingId={widgetPendingId}
                     widgetFailure={widgetFailure}
                   />
-                  <UserMessage skin={skin} message={correction} describe={describeAttachments} branchSwitcher={undefined} />
+                  <UserMessage skin={skin} message={correction} describe={describeAttachments} />
                 </Fragment>
               );
             })
@@ -1035,6 +1033,12 @@ function StaffReplies({ skin, replies, label }: { skin: ChatSkin; replies: Staff
   );
 }
 
+/** Переключатель веток сообщения: данные и готовый элемент скина. */
+interface MessageBranches {
+  branches: BranchesView;
+  branchSwitcher: ReactNode;
+}
+
 /*
  * Пока дописывается ответ, меняется только он: у остальных сообщений тот же объект.
  * `memo` не даёт длинной ленте перерисовываться на каждый кусок ответа.
@@ -1043,6 +1047,7 @@ const UserMessage = memo(function UserMessage({
   skin,
   message,
   describe,
+  branches,
   branchSwitcher,
   onEdit,
   pending,
@@ -1050,7 +1055,8 @@ const UserMessage = memo(function UserMessage({
   skin: ChatSkin;
   message: AgentChatMessage;
   describe: ((message: AgentChatMessage) => MessageAttachmentsView | undefined) | undefined;
-  branchSwitcher: ReactNode;
+  branches?: BranchesView;
+  branchSwitcher?: ReactNode;
   onEdit?: () => void;
   pending?: boolean;
 }) {
@@ -1060,6 +1066,7 @@ const UserMessage = memo(function UserMessage({
       text={messageText(message)}
       {...(files && { attachments: files })}
       {...(branchSwitcher && { branchSwitcher })}
+      {...(branches && { branches })}
       {...(onEdit && { onEdit })}
       {...(pending && { pending: true })}
     />
@@ -1152,6 +1159,7 @@ const AgentAnswer = memo(function AgentAnswer({
   extensions,
   diagrams,
   demos,
+  branches,
   branchSwitcher,
   onRegenerate,
   editMark,
@@ -1203,7 +1211,8 @@ const AgentAnswer = memo(function AgentAnswer({
   widgetFailure: { id: string; kind: WidgetFailureKind; text?: string } | null;
   /** Кнопки-подсказки под последним законченным ответом. */
   suggestedReplies?: ReactNode;
-  branchSwitcher: ReactNode;
+  branches?: BranchesView;
+  branchSwitcher?: ReactNode;
   onRegenerate?: () => void;
   /** Что в ответе изменено человеком (песочница). */
   editMark?: AnswerEditMark | undefined;
@@ -1471,6 +1480,7 @@ const AgentAnswer = memo(function AgentAnswer({
         {...(notice && { notice })}
         {...(onRetry && !notice && { onRetry })}
         {...(branchSwitcher && { branchSwitcher })}
+        {...(branches && { branches })}
         {...(onRegenerate && { onRegenerate })}
         {...(onEdit && { onEdit })}
         {...(answerEdited(editMark) && { edited: true })}

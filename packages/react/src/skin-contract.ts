@@ -357,7 +357,7 @@ export interface StaffMessageView {
 }
 
 /**
- * Договор скина, версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
+ * Договор скина, версия 43: необязательные UserMessage.branches и AgentMessage.branches — данные переключателя веток (`BranchesView`) рядом с готовым `branchSwitcher`; docs/skin-v43.md. Версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
  * Скины 28 работают без правок. В версии 28 добавились только необязательные значки шагов и заголовки раздумий:
  * `WorkStepsView.live.icon`, `WorkStepsView.done.items`, `icons`, `moreIcons` и `Reasoning.title`, docs/skin-v28.md;
  * скин версии 27 работает без правок: шаги без значков, раздумья — «Думал N сек».
@@ -418,6 +418,17 @@ export interface ChatHeaderView {
   headingLevel?: 1 | 2 | 3;
 }
 
+/**
+ * Варианты сообщения данными (версия 43): `position` считается с 1, `count` — сколько всего. Обработчика нет на краю и пока
+ * идёт ответ: кнопку показать неактивной.
+ */
+export interface BranchesView {
+  position: number;
+  count: number;
+  onPrevious?: () => void;
+  onNext?: () => void;
+}
+
 export interface ChatSkin {
   Layout: ComponentType<{
     header?: ChatHeaderView;
@@ -439,6 +450,8 @@ export interface ChatSkin {
     attachments?: MessageAttachmentsView;
     /** Переключатель веток (`BranchSwitcher`), если у сообщения есть соседи: положить рядом с сообщением. */
     branchSwitcher?: ReactNode;
+    /** То же, что `branchSwitcher`, но данными (версия 43): для скина, чья деталь рисует переключатель сама. Показать что-то одно. */
+    branches?: BranchesView;
     /** «Изменить»: нет — правка сейчас недоступна (идёт ответ, нет связи). */
     onEdit?: () => void;
     /**
@@ -451,7 +464,7 @@ export interface ChatSkin {
    * Переключатель веток «‹ 2/3 ›»: `position` считается с 1, `count` — сколько всего вариантов.
    * Обработчика нет на краю (нет предыдущего или следующего) и пока идёт ответ: кнопку показать неактивной.
    */
-  BranchSwitcher: ComponentType<{ position: number; count: number; onPrevious?: () => void; onNext?: () => void }>;
+  BranchSwitcher: ComponentType<BranchesView>;
   /**
    * Правка отправленного сообщения. Слой поведения показывает её вместо `UserMessage` и сам хранит черновик:
    * скин рисует поле с `value`, кнопки «Отправить» (`onSave`) и «Отмена» (`onCancel`); `canSave` — `false` для пустого текста.
@@ -500,6 +513,8 @@ export interface ChatSkin {
     notice?: ReactNode;
     /** Переключатель веток (`BranchSwitcher`), если у ответа есть соседи (переделки). */
     branchSwitcher?: ReactNode;
+    /** То же, что `branchSwitcher`, но данными (версия 43): для скина, чья деталь рисует переключатель сама. Показать что-то одно. */
+    branches?: BranchesView;
     /** «Переделать ответ» с чистого листа; только у последнего ответа: законченного или оборванного на вызовах инструментов (рядом с «Повторить»). */
     onRegenerate?: () => void;
     /** Озвучку ответа оборвало перебивание (версия 10): показать отметку «Вы перебили: озвучено до «…»» из `labels.voiceDialog.interruptedMark`. */
