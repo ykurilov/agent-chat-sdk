@@ -139,7 +139,7 @@ describe("чат в скине «Рассвет»", () => {
     let release = () => {};
     server.state.gate.approval = new Promise<void>((resolve) => (release = resolve));
     openChat(server);
-    const allow = (folder: string) => within(screen.getAllByRole("group", { name: "Агент хочет: Удалить заметки" }).find((group) => group.textContent?.includes(folder))!).getByRole("button", { name: "Разрешить" });
+    const allow = (folder: string) => within(screen.getAllByRole("group", { name: "Удалить заметки" }).find((group) => group.textContent?.includes(folder))!).getByRole("button", { name: "Разрешить" });
     await screen.findAllByRole("button", { name: "Разрешить" });
     fireEvent.click(allow("первая"));
     fireEvent.click(allow("вторая"));

@@ -2,11 +2,13 @@ import type { ChatSkin, DiagramColors, DiagramView, LiveDemoColors, LiveDemoView
 import { splitAnswerFences, useChatLabels } from "@ykurilov/agent-chat-react";
 import { ReplyText } from "@ykurilov/rassvet";
 import type { ComponentProps } from "react";
+import { useAnnouncedText } from "./answer-text";
 
 type AgentTextProps = ComponentProps<ChatSkin["AgentText"]>;
 
 /** Слова агента: деталь `ReplyText` пакета, схемы и живые демонстрации на своих местах между её кусками. */
 export function RassvetAgentText({ markdown, streaming, renderDiagram, onOpenDiagram, renderDemo }: AgentTextProps) {
+  useAnnouncedText(markdown);
   if (!renderDiagram && !renderDemo) return <Prose text={markdown} writing={streaming} />;
   const next = { mermaid: 0, demo: 0 };
   const segments = splitAnswerFences(markdown, { diagrams: renderDiagram !== undefined, demos: renderDemo !== undefined }).map((segment) => ({

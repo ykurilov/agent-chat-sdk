@@ -17,7 +17,7 @@ afterEach(() => {
 type RowProps = ComponentProps<typeof RassvetToolCallRow>;
 const row = (props: Partial<RowProps>) => <RassvetToolCallRow toolName="send_email" title="Отправить письмо" state="running" input={{ to: "a@example.com" }} open={false} onOpenChange={vi.fn()} {...props} />;
 const asked = (props: Partial<Extract<ToolApprovalView, { state: "requested" }>> = {}): ToolApprovalView => ({ state: "requested", onDecide: vi.fn(), pending: false, failed: false, canAlways: false, ...props });
-const request = () => screen.getByRole("group", { name: "Агент хочет: Отправить письмо" });
+const request = () => screen.getByRole("group", { name: "Отправить письмо" });
 const button = (name: string) => screen.queryByRole("button", { name });
 
 describe("подтверждение действия", () => {

@@ -14,6 +14,12 @@ export function approvalAnswerOf(approval: ToolApprovalView, details: ActionDeta
   };
 }
 
+/** Название действия для просьбы: готовое человеческое стоит целиком, имя инструмента продолжает «Агент хочет:». */
+export function approvalNameOf(toolName: string, title: string | undefined): { action: string; title?: string } {
+  const ready = title?.trim();
+  return { action: toolName, ...(ready && { title: ready }) };
+}
+
 /** Данные действия: поле объекта — строка с именем, остальное — одно данное без имени. Не текст показывается кодом. */
 export function actionDetailsOf(input: unknown): ActionDetail[] {
   if (input === undefined || input === null) return [];

@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RassvetAgentMessage } from "../src/agent-message";
+import { RassvetAgentText } from "../src/agent-text";
 import { RassvetConnectionNotice, RassvetErrorNotice } from "../src/notices";
 import { RassvetMessageEditor, RassvetUserMessage } from "../src/user-message";
-import { RassvetWorkSteps } from "../src/work";
+import { RassvetHelperCallRow, RassvetToolCallRow, RassvetWorkSteps } from "../src/work";
 import { setupBrowserStubs } from "./browser-stubs";
 
 setupBrowserStubs();
@@ -138,5 +139,48 @@ describe("сообщения в скине «Рассвет»", () => {
       return html;
     };
     expect(steps(true)).not.toBe(steps(false));
+  });
+
+  const asked = { state: "requested", onDecide: vi.fn(), pending: false } as never;
+  const call = (props: object) => <RassvetToolCallRow {...({ toolName: "add_event", state: "running", open: false, onOpenChange: vi.fn(), approval: asked, ...props } as ComponentProps<typeof RassvetToolCallRow>)} />;
+
+  it("просьба с названием инструмента стоит этим названием, без названия продолжает «Агент хочет:»", () => {
+    const { rerender } = render(call({ title: "Поставить запись" }));
+    expect(screen.getByRole("group", { name: "Поставить запись" })).toBeTruthy();
+    rerender(call({}));
+    expect(screen.getByRole("group", { name: "Агент хочет: add_event" })).toBeTruthy();
+    rerender(call({ title: "Поставить запись", state: "done", approval: { state: "allowed" } }));
+    expect(screen.getByText("Поставить запись", { selector: "span" })).toBeTruthy();
+    expect(screen.queryByText(/Агент хочет/)).toBeNull();
+  });
+
+  it("просьба помощника: название действия целиком, имя инструмента после «Агент хочет:»", () => {
+    const helper = (approvalAction: object) => (
+      <RassvetHelperCallRow {...({ name: "planner", task: "", steps: [], text: "", status: "awaiting_approval", approval: asked, approvalAction, open: false, onOpenChange: vi.fn() } as unknown as ComponentProps<typeof RassvetHelperCallRow>)} />
+    );
+    const { rerender } = render(helper({ toolName: "add_event", title: "Поставить запись" }));
+    expect(screen.getByRole("group", { name: "Поставить запись" })).toBeTruthy();
+    rerender(helper({ toolName: "add_event" }));
+    expect(screen.getByRole("group", { name: "Агент хочет: add_event" })).toBeTruthy();
+  });
+
+  it("пока просьба ждёт решения, ряд действий появляется только вместе с текстом ответа", () => {
+    const waiting = (text: string) =>
+      answer({
+        status: "awaiting_approval",
+        onRegenerate: vi.fn(),
+        children: (
+          <>
+            {call({})}
+            <RassvetAgentText markdown={text} streaming={false} />
+          </>
+        ),
+      });
+    const { rerender } = render(waiting(""));
+    expect(screen.queryByRole("button", { name: /Скопировать|Ответить заново/ })).toBeNull();
+    rerender(waiting("Сейчас запишу."));
+    expect(screen.getByRole("button", { name: /Скопировать/ })).toBeTruthy();
+    rerender(waiting(""));
+    expect(screen.queryByRole("button", { name: /Скопировать/ })).toBeNull();
   });
 });

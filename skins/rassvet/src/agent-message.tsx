@@ -2,8 +2,9 @@ import type { AnswerStatus, ChatSkin, ResolvedChatLabels } from "@ykurilov/agent
 import { useChatLabels, useThinkingStatus } from "@ykurilov/agent-chat-react";
 import { Button, Dialog, Reply, ReplyEnd, TextField, Work } from "@ykurilov/rassvet";
 import type { ReplyTools } from "@ykurilov/rassvet";
-import { Children } from "react";
+import { Children, useCallback, useState } from "react";
 import type { ComponentProps } from "react";
+import { AnswerText } from "./answer-text";
 import { versionsOf } from "./versions";
 
 /** Чем закончился ответ: строка `ReplyEnd`. Ответ с ошибкой говорит о себе сам, в `notice`. */
@@ -38,7 +39,11 @@ export function RassvetAgentMessage({
   followsPrevious = false,
 }: ComponentProps<ChatSkin["AgentMessage"]>) {
   const labels = useChatLabels();
+  const [texts, setTexts] = useState(0);
+  const announceText = useCallback((delta: 1 | -1) => setTexts((count) => count + delta), []);
   const streaming = status === "streaming";
+  // Пока просьба ждёт решения, а слов ещё нет, действовать не над чем.
+  const nothingYet = status === "awaiting_approval" && texts === 0;
   const hasParts = Children.toArray(children).length > 0;
   const textless = empty || emptyText !== undefined;
   const end = streaming ? undefined : endOf({ status, empty, emptyText, timedOut, saysMore: Boolean(notice) && !hasParts }, labels);
@@ -53,8 +58,8 @@ export function RassvetAgentMessage({
   };
 
   return (
-    <Reply continues={followsPrevious} {...(!streaming && { tools })}>
-      {children}
+    <Reply continues={followsPrevious} {...(!streaming && !nothingYet && { tools })}>
+      <AnswerText.Provider value={announceText}>{children}</AnswerText.Provider>
       {streaming && !hasParts && <ThinkingLine from="answer" />}
       {streaming && hasParts && stepWaiting && (
         <div data-step-waiting="">

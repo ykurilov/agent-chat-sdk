@@ -1,5 +1,14 @@
 # @ykurilov/agent-chat-images
 
+## 0.131.1
+
+### Patch Changes
+
+- @ykurilov/agent-chat-attachments@0.131.1
+  - @ykurilov/agent-chat-core@0.131.1
+  - @ykurilov/agent-chat-react@0.131.1
+  - @ykurilov/agent-chat-web-tools@0.131.1
+
 ## 0.131.0
 
 ### Patch Changes

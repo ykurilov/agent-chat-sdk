@@ -7,7 +7,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { ThinkingLine } from "./agent-message";
 import { Disclosure } from "./disclosure";
 import { stepIcon } from "./step-icon";
-import { actionDetailsOf, approvalAnswerOf, useDecisionMark } from "./tool-approval";
+import { actionDetailsOf, approvalAnswerOf, approvalNameOf, useDecisionMark } from "./tool-approval";
 
 const workStep = ({ phrase, failed, icon }: { phrase: string; failed: boolean; icon?: StepIcon }): WorkStep => ({ name: phrase, failed, ...(icon && { icon: stepIcon(icon) }) });
 
@@ -95,7 +95,7 @@ function ApprovedCall({ approval, toolName, title, state, input, output, errorTe
   if (carriedOut && details.length === 0) details.push({ value: callText(toolName, undefined), code: true });
   return (
     <>
-      <AgentApproval action={shownName} open={open} onTurn={onOpenChange} {...approvalAnswerOf(approval, details)} />
+      <AgentApproval {...approvalNameOf(toolName, title)} open={open} onTurn={onOpenChange} {...approvalAnswerOf(approval, details)} />
       {carriedOut && (
         <div data-tool-state={state}>
           {state === "running" && <p className="rassvet-hint">{labels.toolRunning(shownName)}</p>}
@@ -184,7 +184,7 @@ export function RassvetHelperCallRow({ name, title, task, steps, text, status, a
         {errorText && <p className="rassvet-fault">{errorText}</p>}
       </Disclosure>
       {approval?.state === "requested" && (
-        <AgentApproval action={approvalAction ? (approvalAction.title ?? approvalAction.toolName) : shownName} {...approvalAnswerOf(approval, actionDetailsOf(approvalAction?.input))} />
+        <AgentApproval {...(approvalAction ? approvalNameOf(approvalAction.toolName, approvalAction.title) : approvalNameOf(name, title))} {...approvalAnswerOf(approval, actionDetailsOf(approvalAction?.input))} />
       )}
     </div>
   );

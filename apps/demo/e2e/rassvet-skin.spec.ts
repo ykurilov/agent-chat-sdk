@@ -12,10 +12,20 @@ test("Рассвет: действие ждёт решения, выполняе
   await signIn(page, "Анна", "/", "rassvet");
   await send(page, "Очисти заметки в старой папке");
 
-  const request = page.getByRole("group", { name: "Агент хочет: Очистить заметки" });
+  const request = page.getByRole("group", { name: "Очистить заметки" });
   await expect(request).toContainText("старое");
   await expect(request.getByText("Ждёт вашего решения")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("rassvet-approval.png") });
+  // Строка раздумья стоит на левой линии ответа, карточка просьбы отступает от неё. SDK заворачивает части ответа,
+  // поэтому это видно только в настоящей ленте.
+  const thought = feed(page).getByRole("button", { name: /Думал/ }).first();
+  const line = (await thought.locator("svg").boundingBox())!;
+  const above = (await thought.boundingBox())!;
+  const card = (await request.boundingBox())!;
+  const reply = (await thought.locator("xpath=ancestor::*[@data-rv-turn]").boundingBox())!;
+  expect(Math.round(line.x - reply.x)).toBe(0);
+  expect(Math.round(card.y - (above.y + above.height))).toBe(20);
+  await expect(feed(page).getByRole("button", { name: "Скопировать ответ" })).toHaveCount(0);
   await request.getByRole("button", { name: "Разрешить", exact: true }).click();
 
   await expect(feed(page)).toContainText("Заметки очищены.");
