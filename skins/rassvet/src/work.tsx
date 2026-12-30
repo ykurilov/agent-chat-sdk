@@ -1,13 +1,13 @@
 import type { ChatSkin, HelperCallView, StepIcon, WorkStepsView } from "@ykurilov/agent-chat-react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
-import { ReplyText, Work } from "@ykurilov/rassvet";
+import { AgentApproval, ReplyText, Work } from "@ykurilov/rassvet";
 import type { WorkStep } from "@ykurilov/rassvet";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { ThinkingLine } from "./agent-message";
 import { Disclosure } from "./disclosure";
 import { stepIcon } from "./step-icon";
-import { ToolApprovalCard, useDecisionMark } from "./tool-approval";
+import { actionDetailsOf, approvalAnswerOf, useDecisionMark } from "./tool-approval";
 
 const workStep = ({ phrase, failed, icon }: { phrase: string; failed: boolean; icon?: StepIcon }): WorkStep => ({ name: phrase, failed, ...(icon && { icon: stepIcon(icon) }) });
 
@@ -61,43 +61,64 @@ export function RassvetToolCallGroup({ toolName, title, count, open, onOpenChang
   );
 }
 
-/** Вызов инструмента строкой, вход и результат по нажатию. Временно до п.45. */
-export function RassvetToolCallRow({ toolName, title, approval, state, input, output, errorText, open, onOpenChange, outputEdited }: ComponentProps<ChatSkin["ToolCallRow"]>) {
+/**
+ * Вызов инструмента. С подтверждением — деталь `AgentApproval`: просьба и решённая строка стоят на одном месте, поэтому
+ * фокус и объявление итога ведёт она сама. Без подтверждения — строка, вход и результат по нажатию; временно до п.45.
+ */
+export function RassvetToolCallRow({ approval, ...call }: ToolCallRowProps) {
+  return approval ? <ApprovedCall approval={approval} {...call} /> : <PlainCall {...call} />;
+}
+
+type ToolCallRowProps = ComponentProps<ChatSkin["ToolCallRow"]>;
+type CallProps = Omit<ToolCallRowProps, "approval">;
+
+function PlainCall({ toolName, title, state, input, output, errorText, open, onOpenChange, outputEdited }: CallProps) {
   const labels = useChatLabels();
   const shownName = title?.trim() || toolName;
   const name = state === "running" ? labels.toolRunning(shownName) : state === "done" ? labels.toolDone(shownName) : labels.toolError(shownName);
-  const decisionMark = useDecisionMark(approval);
-  const rowRef = useRef<HTMLDivElement>(null);
-  const requested = approval?.state === "requested";
-  const wasRequested = useRef(false);
-  // Карточка исчезла вместе с нажатой кнопкой: без этого фокус упал бы на страницу.
-  useEffect(() => {
-    if (wasRequested.current && !requested && (!document.activeElement || document.activeElement === document.body)) {
-      rowRef.current?.querySelector("button")?.focus();
-    }
-    wasRequested.current = requested;
-  }, [requested]);
+  return (
+    <div data-tool-state={state}>
+      <Disclosure name={outputEdited ? `${name}, ${labels.toolOutputEdited}` : name} open={open} onOpenChange={onOpenChange}>
+        <pre>{callText(toolName, input)}</pre>
+        <CallOutcome state={state} output={output} errorText={errorText} />
+      </Disclosure>
+    </div>
+  );
+}
+
+function ApprovedCall({ approval, toolName, title, state, input, output, errorText, open, onOpenChange, outputEdited }: CallProps & { approval: NonNullable<ToolCallRowProps["approval"]> }) {
+  const labels = useChatLabels();
+  const shownName = title?.trim() || toolName;
+  const carriedOut = approval.state === "allowed" || approval.state === "always";
+  const details = actionDetailsOf(input);
+  // Без данных решённая строка не раскрывается, а результат виден только под раскрытой.
+  if (carriedOut && details.length === 0) details.push({ value: callText(toolName, undefined), code: true });
   return (
     <>
-      {approval && (
-        <span data-approval-outcome="" aria-live="polite" className="rassvet-aloud">
-          {decisionMark}
-        </span>
-      )}
-      {approval?.state === "requested" ? (
-        <ToolApprovalCard name={title ?? toolName} input={input} approval={approval} />
-      ) : (
-        <div ref={rowRef} data-tool-state={state}>
-          <Disclosure name={[name, outputEdited && labels.toolOutputEdited, decisionMark].filter(Boolean).join(", ")} open={open} onOpenChange={onOpenChange}>
-            <pre>{`${toolName}(${input === undefined ? "" : format(input)})`}</pre>
-            {state === "error" && <pre className="rassvet-fault">{errorText ?? ""}</pre>}
-            {state === "done" && (isScreenshot(output) ? <Screenshot {...output} /> : <pre>{format(output)}</pre>)}
-          </Disclosure>
+      <AgentApproval action={shownName} open={open} onTurn={onOpenChange} {...approvalAnswerOf(approval, details)} />
+      {carriedOut && (
+        <div data-tool-state={state}>
+          {state === "running" && <p className="rassvet-hint">{labels.toolRunning(shownName)}</p>}
+          {state === "error" && <p className="rassvet-fault">{labels.toolError(shownName)}</p>}
+          {outputEdited && <p className="rassvet-hint">{labels.toolOutputEdited}</p>}
+          {open && state !== "running" && (
+            <div className="rassvet-details">
+              <CallOutcome state={state} output={output} errorText={errorText} />
+            </div>
+          )}
         </div>
       )}
     </>
   );
 }
+
+function CallOutcome({ state, output, errorText }: Pick<CallProps, "state" | "output" | "errorText">) {
+  if (state === "error") return <pre className="rassvet-fault">{errorText ?? ""}</pre>;
+  if (state === "running") return null;
+  return isScreenshot(output) ? <Screenshot {...output} /> : <pre>{format(output)}</pre>;
+}
+
+const callText = (toolName: string, input: unknown) => `${toolName}(${input === undefined ? "" : format(input)})`;
 
 const format = (value: unknown): string => (typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? ""));
 
@@ -163,7 +184,7 @@ export function RassvetHelperCallRow({ name, title, task, steps, text, status, a
         {errorText && <p className="rassvet-fault">{errorText}</p>}
       </Disclosure>
       {approval?.state === "requested" && (
-        <ToolApprovalCard name={approvalAction ? (approvalAction.title ?? approvalAction.toolName) : shownName} input={approvalAction?.input} approval={approval} />
+        <AgentApproval action={approvalAction ? (approvalAction.title ?? approvalAction.toolName) : shownName} {...approvalAnswerOf(approval, actionDetailsOf(approvalAction?.input))} />
       )}
     </div>
   );

@@ -199,6 +199,17 @@ export interface PartsLabels {
   /** Стрелки календаря в поле даты. */
   calendarEarlier: string;
   calendarLater: string;
+  /** Решение о действии агента уходит на сервер. */
+  decisionSending: string;
+  /** Данные действия, которое агент просит разрешить: имя для диктора и вид пустого значения. */
+  actionDetails: string;
+  actionDetailEmpty: string;
+  /** Длинный текст свёрнут до нескольких строк. */
+  showWhole: string;
+  foldBack: string;
+  /** Состояния диктовки словами. */
+  voiceListening: string;
+  voiceStopping: string;
 }
 
 /** Надписи простого вида работы агента (`workView: "simple"`, договор скина, версия 23). */
@@ -820,6 +831,13 @@ const russianParts: PartsLabels = {
   foreignImageShow: "Показать",
   calendarEarlier: "Раньше",
   calendarLater: "Позже",
+  decisionSending: "Отправляю решение",
+  actionDetails: "Данные",
+  actionDetailEmpty: "Пусто",
+  showWhole: "Показать целиком",
+  foldBack: "Свернуть",
+  voiceListening: "Слушаю. Чтобы закончить, нажмите на микрофон.",
+  voiceStopping: "Заканчиваю диктовку",
 };
 
 const englishParts: PartsLabels = {
@@ -849,6 +867,13 @@ const englishParts: PartsLabels = {
   foreignImageShow: "Show",
   calendarEarlier: "Earlier",
   calendarLater: "Later",
+  decisionSending: "Sending the decision",
+  actionDetails: "Details",
+  actionDetailEmpty: "Empty",
+  showWhole: "Show all",
+  foldBack: "Show less",
+  voiceListening: "Listening. Press the microphone to finish.",
+  voiceStopping: "Finishing dictation",
 };
 
 export const russianLabels: ResolvedChatLabels = {

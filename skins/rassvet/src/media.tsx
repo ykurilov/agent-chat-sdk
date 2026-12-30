@@ -9,17 +9,17 @@ function ratioOf(aspectRatio: string): number {
   return width && height && width > 0 && height > 0 ? width / height : 1;
 }
 
-/** Картинки агента: деталь `ReplyPictures` пакета рисует место, рисование и готовую. */
-export function RassvetGeneratedImages({ aspectRatio, items, stopped }: GeneratedImagesView) {
+/** Картинки агента: деталь `ReplyPictures` пакета рисует место, рисование, готовую и подпись. */
+export function RassvetGeneratedImages({ aspectRatio, items, stopped, wide }: GeneratedImagesView) {
   const labels = useChatLabels();
   // У остановленных картинок ничего не рисуется: пустые места не показываем.
   const drawn = items.flatMap((item) => (item.state === "ready" || (item.state === "loading" && !stopped) ? [item] : []));
-  const captions = items.flatMap((item) => (item.state === "ready" && item.caption ? [{ key: item.key, caption: item.caption }] : []));
   const failed = items.flatMap((item) => (item.state === "failed" ? [item] : []));
   return (
     <div data-generated-images="">
       {drawn.length > 0 && (
         <ReplyPictures
+          {...(wide && { wide })}
           pictures={drawn.map((item) =>
             item.state === "loading"
               ? { name: labels.images.loading, ratio: ratioOf(aspectRatio) }
@@ -28,16 +28,12 @@ export function RassvetGeneratedImages({ aspectRatio, items, stopped }: Generate
                   src: item.src,
                   ratio: item.width && item.height ? item.width / item.height : ratioOf(aspectRatio),
                   onPress: (pressed) => item.onOpen(pressed),
+                  ...(item.caption && { caption: item.caption }),
                 },
           )}
         />
       )}
-      {/* Подписи и сбой — временно до п.30. */}
-      {captions.map(({ key, caption }) => (
-        <p key={key} className="rassvet-hint">
-          {caption}
-        </p>
-      ))}
+      {/* Сбой и остановка — временно до п.30: деталь их не знает. */}
       {failed.map((item) => (
         <p key={item.key} data-image-failed="" className="rassvet-fault">
           {labels.images.failed} {item.reason}

@@ -42,17 +42,26 @@ export interface ChatListState {
   /** Отказ приложения, из-за которого `error` — `create`: его слова показываются вместо общего «Не удалось создать чат». */
   creationRefusal: AppRefusal | null;
   creating: boolean;
-  /** Чат, удаление которого ждёт подтверждения. Удаляет только `confirmDelete`. */
+  /** Чат, удаление которого ждёт подтверждения: его удаляет `confirmDelete`. */
   deleteRequest: { id: string; title: string | null } | null;
   deleting: boolean;
   /** Открыть чат. `remember: false` — не запоминать его: после перезагрузки откроется прежний запомненный (чат объекта в панели). */
   select(chatId: string, options?: { remember?: boolean }): void;
   /** Открывает пустой чат (без названия и без сообщений), если он уже есть, иначе создаёт новый. `false` — не вышло (`error` — `create`). */
   create(): Promise<boolean>;
-  /** Пустое или прежнее название — ничего не делает. Не вышло — прежнее название возвращается. */
-  rename(chatId: string, title: string): Promise<void>;
+  /**
+   * Пустое или прежнее название — ничего не делает. Не вышло — прежнее название возвращается, `error` — `rename`.
+   * `false` — отказ, иначе `true`; обещание не отклоняется.
+   */
+  rename(chatId: string, title: string): Promise<boolean>;
+  /**
+   * Удаляет чат сразу, без `deleteRequest`: когда подтверждение спрашивает сам интерфейс. Не вышло — чат остаётся в
+   * списке, `error` — `delete`, а обещание отклоняется. Не слушать обещание можно.
+   */
+  remove(chatId: string): Promise<void>;
   requestDelete(chatId: string): void;
   cancelDelete(): void;
+  /** Удаляет чат из `deleteRequest`; можно звать сразу после `requestDelete`. Отказ — только в `error`: обещание не отклоняется. */
   confirmDelete(): Promise<void>;
   /** Тихо обновляет список (название появилось, порядок сменился); отказ не показывается. */
   refresh(): Promise<void>;
@@ -80,6 +89,12 @@ const NOTHING_LOADED = {
 } satisfies Partial<ChatListState>;
 
 const collapse = (title: string) => title.trim().replace(/\s+/g, " ");
+
+/** Отказ уже показан в `error`: обещание, которое никто не слушает, не должно падать необработанной ошибкой. */
+function mayBeIgnored(action: Promise<void>): Promise<void> {
+  action.catch(() => undefined);
+  return action;
+}
 
 /** Состояние списка чатов: загрузка, выбор открытого чата, создание, переименование и удаление. Ничего не рисует. */
 export function useChatList({ api, initialChatId, fetch: customFetch, rememberKey, onCreateRefused, deferInitialChat = false }: UseChatListOptions): ChatListState {
@@ -120,6 +135,9 @@ export function useChatList({ api, initialChatId, fetch: customFetch, rememberKe
   itemsRef.current = keyChanged ? [] : items;
   const activeRef = useRef(activeChatId);
   activeRef.current = keyChanged ? null : activeChatId;
+  /** Запрос удаления, известный до перерисовки: `confirmDelete` может прийти в том же обработчике, что и `requestDelete`. */
+  const deleteRequestRef = useRef(deleteRequest);
+  deleteRequestRef.current = keyChanged ? null : deleteRequest;
   const initialRef = useRef(initialChatId);
   const deferRef = useRef(deferInitialChat);
   deferRef.current = deferInitialChat;
@@ -275,7 +293,7 @@ export function useChatList({ api, initialChatId, fetch: customFetch, rememberKe
     async (chatId: string, title: string) => {
       const normalized = collapse(title);
       const current = itemsRef.current.find((item) => item.id === chatId);
-      if (!current || normalized === "" || normalized === current.title) return;
+      if (!current || normalized === "" || normalized === current.title) return true;
       setError(null);
       const setTitle = (value: string | null) =>
         setItems((list) => list.map((item) => (item.id === chatId ? { ...item, title: value } : item)));
@@ -283,59 +301,91 @@ export function useChatList({ api, initialChatId, fetch: customFetch, rememberKe
       try {
         const saved = await renameChatOnServer(api, send, chatId, normalized);
         if (stillFor(memoryKey)) setTitle(saved);
+        return true;
       } catch {
-        if (!stillFor(memoryKey)) return;
-        setTitle(current.title);
-        setError("rename");
+        if (stillFor(memoryKey)) {
+          setTitle(current.title);
+          setError("rename");
+        }
+        return false;
       }
     },
     [api, memoryKey, send, stillFor],
   );
 
-  const requestDelete = useCallback((chatId: string) => {
-    const item = itemsRef.current.find((entry) => entry.id === chatId);
-    if (item) setDeleteRequest({ id: item.id, title: item.title });
+  const askToDelete = useCallback((request: ChatListState["deleteRequest"]) => {
+    deleteRequestRef.current = request;
+    setDeleteRequest(request);
   }, []);
 
-  const cancelDelete = useCallback(() => setDeleteRequest(null), []);
+  const requestDelete = useCallback(
+    (chatId: string) => {
+      const item = itemsRef.current.find((entry) => entry.id === chatId);
+      if (item) askToDelete({ id: item.id, title: item.title });
+    },
+    [askToDelete],
+  );
+
+  const cancelDelete = useCallback(() => askToDelete(null), [askToDelete]);
+
+  /** Удаляет чат; `onSettled` — ответ сервера получен (в том же кадре, что и новый список или `error`). Отказ отклоняет обещание. */
+  const deleteChat = useCallback(
+    async (id: string, onSettled: () => void) => {
+      setError(null);
+      try {
+        await deleteChatOnServer(api, send, id);
+      } catch (cause) {
+        if (stillFor(memoryKey)) {
+          setError("delete");
+          onSettled();
+        }
+        throw cause;
+      }
+      if (!stillFor(memoryKey)) return;
+      const before = itemsRef.current;
+      const index = before.findIndex((item) => item.id === id);
+      const rest = before.filter((item) => item.id !== id);
+      // Второе удаление может закончиться до перерисовки: соседа оно ищет уже без этого чата.
+      itemsRef.current = rest;
+      setItems((current) => current.filter((item) => item.id !== id));
+      onSettled();
+      if (activeRef.current !== id) return;
+      // Открытый чат исчез: соседний по списку, а если чатов не осталось — новый пустой.
+      const next = rest[index] ?? rest[index - 1];
+      if (next) {
+        activate(next.id);
+        return;
+      }
+      activeRef.current = null;
+      setActiveChatId(null);
+      try {
+        await createAndOpen();
+      } catch (cause) {
+        if (stillFor(memoryKey)) failCreate(cause);
+      }
+    },
+    [activate, api, createAndOpen, failCreate, memoryKey, send, stillFor],
+  );
+
+  const remove = useCallback(
+    (chatId: string) =>
+      mayBeIgnored(
+        deleteChat(chatId, () => {
+          if (deleteRequestRef.current?.id === chatId) askToDelete(null);
+        }),
+      ),
+    [askToDelete, deleteChat],
+  );
 
   const confirmDelete = useCallback(async () => {
-    if (!deleteRequest) return;
-    const { id } = deleteRequest;
-    setError(null);
+    const request = deleteRequestRef.current;
+    if (!request) return;
     setDeleting(true);
-    try {
-      await deleteChatOnServer(api, send, id);
-    } catch {
-      if (stillFor(memoryKey)) {
-        setError("delete");
-        setDeleteRequest(null);
-        setDeleting(false);
-      }
-      return;
-    }
-    if (!stillFor(memoryKey)) return;
-    const before = itemsRef.current;
-    const index = before.findIndex((item) => item.id === id);
-    const rest = before.filter((item) => item.id !== id);
-    setItems(rest);
-    setDeleteRequest(null);
-    setDeleting(false);
-    if (activeRef.current !== id) return;
-    // Открытый чат исчез: соседний по списку, а если чатов не осталось — новый пустой.
-    const next = rest[index] ?? rest[index - 1];
-    if (next) {
-      activate(next.id);
-      return;
-    }
-    activeRef.current = null;
-    setActiveChatId(null);
-    try {
-      await createAndOpen();
-    } catch (cause) {
-      if (stillFor(memoryKey)) failCreate(cause);
-    }
-  }, [activate, api, createAndOpen, deleteRequest, failCreate, memoryKey, send, stillFor]);
+    await deleteChat(request.id, () => {
+      askToDelete(null);
+      setDeleting(false);
+    }).catch(() => undefined);
+  }, [askToDelete, deleteChat]);
 
   const reload = useCallback(() => void load(), [load]);
 
@@ -344,6 +394,7 @@ export function useChatList({ api, initialChatId, fetch: customFetch, rememberKe
     select,
     create,
     rename,
+    remove,
     requestDelete,
     cancelDelete,
     confirmDelete,

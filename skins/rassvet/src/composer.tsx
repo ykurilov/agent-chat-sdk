@@ -1,12 +1,12 @@
-import type { ChatSkin, ComposerAttachmentItem, ModelChoiceView } from "@ykurilov/agent-chat-react";
+import type { ChatSkin, ComposerAttachmentItem, ModelChoiceView, VoiceInputView } from "@ykurilov/agent-chat-react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
-import { Button, MessageField } from "@ykurilov/rassvet";
-import type { FieldFile, MessageFieldProps, ModelChoiceData, TalkLineData } from "@ykurilov/rassvet";
+import { MessageField } from "@ykurilov/rassvet";
+import type { FieldFile, MessageFieldMic, MessageFieldProps, ModelChoiceData, TalkLineData } from "@ykurilov/rassvet";
 import type { ComponentProps } from "react";
 
 type ComposerProps = ComponentProps<ChatSkin["Composer"]>;
 
-/** Поле ввода: деталь `MessageField` пакета со «Стоп», файлами и строкой над полем. */
+/** Поле ввода: деталь `MessageField` пакета со «Стоп», файлами, ожиданием загрузки, диктовкой и строкой над полем. */
 export function RassvetComposer({
   value,
   onValueChange,
@@ -24,8 +24,8 @@ export function RassvetComposer({
   sendingBlockedReasonId,
 }: ComposerProps) {
   const labels = useChatLabels();
-  const canPress = (busy ? canSteer : canSubmit) === true && !sendingBlocked && !pendingSend;
-  const lines = linesOf({ attachments, pendingSend, modelChoice, voice }, labels);
+  const canPress = (busy ? canSteer : canSubmit) === true && !sendingBlocked;
+  const lines = linesOf({ attachments, modelChoice });
   return (
     <div className="rassvet-composer">
       <MessageField
@@ -39,30 +39,27 @@ export function RassvetComposer({
         line={lines}
         {...(sendingBlocked && { closed: { ...(sendingBlockedReasonId && { why: sendingBlockedReasonId }) } })}
         {...filesOf(attachments)}
-        {...(voice && { mic: { on: voice.state !== "idle", onPress: voice.onToggle } })}
+        {...(pendingSend && { sendsLater: { onCancel: pendingSend.onCancel } })}
+        {...(voice && { mic: micOf(voice) })}
         {...(modelChoice && { model: modelData(modelChoice) })}
       />
-      {/* Отмена ожидания — временно до п.8, действия приложения — до п.11. */}
-      {(pendingSend || actions) && (
-        <div className="rassvet-row">
-          {pendingSend && <Button look="quiet" name={labels.sendAfterUpload.cancel} onPress={pendingSend.onCancel} />}
-          {actions}
-        </div>
-      )}
+      {/* Действия приложения — временно до п.11. */}
+      {actions && <div className="rassvet-row">{actions}</div>}
     </div>
   );
 }
 
-/** Всё, что поле хочет сказать, по важности. Состояния голоса словами — временно до п.9: кнопка знает только «слушает» и «нет». */
-function linesOf({ attachments, pendingSend, modelChoice, voice }: Pick<ComposerProps, "attachments" | "pendingSend" | "modelChoice" | "voice">, labels: ReturnType<typeof useChatLabels>): TalkLineData[] {
-  const refused = (text: string): TalkLineData => ({ about: "refused", text });
-  const voiceNote = voice && (voice.polishing ? labels.voicePolishing : voice.state === "connecting" ? labels.voiceConnecting : "");
-  return [
-    ...(attachments?.notice ? [refused(attachments.notice)] : []),
-    ...(pendingSend ? [{ about: "waits" as const, text: labels.sendAfterUpload.waiting }] : []),
-    ...(modelChoice?.error ? [refused(modelChoice.error)] : []),
-    ...(voice?.error ? [refused(voice.error)] : voiceNote ? [{ about: "note" as const, text: voiceNote }] : []),
-  ];
+/** Отказы над полем, по важности. Ожидание загрузки и диктовку поле говорит само. */
+function linesOf({ attachments, modelChoice }: Pick<ComposerProps, "attachments" | "modelChoice">): TalkLineData[] {
+  return [attachments?.notice, modelChoice?.error].flatMap((text) => (text ? [{ about: "refused" as const, text }] : []));
+}
+
+const micStates = { connecting: "connects", listening: "listens", stopping: "stops" } as const;
+
+/** Текст причёсывают, когда запись уже закончена: новая диктовка важнее. */
+function micOf({ state, polishing, onToggle, error }: VoiceInputView): MessageFieldMic {
+  const shown = state !== "idle" ? micStates[state] : polishing ? "tidies" : undefined;
+  return { onPress: onToggle, ...(shown && { state: shown }), ...(error && { fault: error }) };
 }
 
 /** Поле берёт или файлы, или картинки: тип детали не принимает «может быть, файлы» одним необязательным свойством. */

@@ -82,6 +82,29 @@ describe("поле ввода «Рассвета»", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["connecting", "Подключаю микрофон", true],
+    ["listening", "Слушаю", true],
+    ["stopping", "Заканчиваю диктовку", false],
+  ] as const)("диктовка %s: состояние словами, нажатие доходит, только когда оно что-то меняет", (state, words, pressable) => {
+    const onToggle = vi.fn();
+    render(composer({ voice: { state, onToggle } }));
+    expect(screen.getByText(new RegExp(words))).toBeTruthy();
+    fireEvent.click(document.querySelector("[data-mic]")!);
+    expect(onToggle).toHaveBeenCalledTimes(pressable ? 1 : 0);
+  });
+
+  it("диктовка: начать, текст приводят в порядок, отказ", () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(composer({ voice: { state: "idle", onToggle } }));
+    fireEvent.click(screen.getByRole("button", { name: "Надиктовать" }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    rerender(composer({ voice: { state: "idle", polishing: true, onToggle } }));
+    expect(screen.getByText("Привожу текст в порядок")).toBeTruthy();
+    rerender(composer({ voice: { state: "idle", error: "Нет микрофона", onToggle } }));
+    expect(screen.getByText("Нет микрофона")).toBeTruthy();
+  });
+
   it("«Стоп» один: пустое поле — в самом поле, готовая поправка — рядом с отправкой", () => {
     const onStop = vi.fn();
     const stops = () => screen.getAllByRole("button", { name: /Остановить/ });

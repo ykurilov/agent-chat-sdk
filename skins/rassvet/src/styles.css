@@ -10,7 +10,7 @@
 .rassvet-header { display: flex; align-items: center; gap: 12px; padding-block: 16px; }
 .rassvet-header > :first-child { flex: 1; min-width: 0; margin: 0; font: var(--rv-lead); color: var(--rv-loud); }
 .rassvet-notice-slot { padding-bottom: 12px; }
-.rassvet-notice-slot:has(> [data-spending-empty]:only-child) { padding-bottom: 0; }
+.rassvet-notice-slot:has(> [data-spending-state="none"]:only-child) { padding-bottom: 0; }
 .rassvet-not-found { display: grid; place-items: center; height: 100%; }
 .rassvet-not-found h1 { font: var(--rv-lead); color: var(--rv-loud); }
 
@@ -34,9 +34,6 @@
 .rassvet-details { display: grid; gap: 8px; padding: 8px 0 8px 12px; border-left: 1px solid var(--rv-line); font: var(--rv-ui); }
 .rassvet-details img { max-width: 100%; max-height: 320px; }
 .rassvet-details pre { max-height: 240px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.rassvet-card dl { max-height: 240px; margin: 0; overflow-y: auto; font: var(--rv-ui); }
-.rassvet-card dt { color: var(--rv-hint); }
-.rassvet-card dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .rassvet-open { display: block; width: 100%; cursor: zoom-in; }
 .rassvet-svg { display: block; overflow-x: auto; }

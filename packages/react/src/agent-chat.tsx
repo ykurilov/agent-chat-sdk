@@ -1808,7 +1808,8 @@ function approvalProps(
       approval: {
         state: "requested",
         onDecide: (decision) => controls.onApproval(approval.id, decision),
-        pending: controls.waitingForTurn || controls.approvalPendingId === approval.id,
+        // Решения уходят по одному: пока любое в пути, закрыты все карточки, иначе нажатие на соседнюю пропало бы молча.
+        pending: controls.waitingForTurn || controls.approvalPendingId !== null,
         waitingForTurn: controls.waitingForTurn,
         failed: controls.approvalFailure?.id === approval.id,
         ...(controls.approvalFailure?.id === approval.id && { failureText: controls.approvalFailure.text ?? failureTextOf(controls.approvalFailure.kind, controls.labels) }),

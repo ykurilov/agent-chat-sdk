@@ -109,7 +109,8 @@ function approvalOf(progress: HelperProgress | undefined, controls: HelperCallCo
   return {
     state: "requested",
     onDecide: (decision) => controls.onApproval(approvalId, decision),
-    pending: controls.waitingForTurn === true || controls.approvalPendingId === approvalId,
+    // Решения уходят по одному: пока любое в пути, закрыты все карточки.
+    pending: controls.waitingForTurn === true || controls.approvalPendingId !== null,
     waitingForTurn: controls.waitingForTurn === true,
     failed: failure !== undefined,
     ...(failure !== undefined && { failureText: failed?.text ?? controls.failureText(failure) }),

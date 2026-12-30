@@ -46,7 +46,7 @@
   [getting-started](docs/getting-started.md), раздел «Сервер в России».
 - Внешний вид отделён от поведения. Стандартный вид - Одуванчик через `/chat`; явный Тандем, Рассвет или свой скин сохраняют приоритет.
 
-Версия 0.130.0.
+Версия 0.131.0.
 
 ## Установка
 
@@ -238,6 +238,9 @@ createRoot(document.getElementById("root")!).render(
 /* src/styles.css */
 @import "@ykurilov/agent-chat-skin-rassvet/styles.css";
 ```
+
+Для своей рамки `AppFrame` вместо `ChatWorkspace` берут `AgentChat` и `useChatList`:
+[пример](skins/rassvet/README.md#чат-внутри-своей-рамки-рассвета).
 
 Тема только светлая. CSS действует на всю страницу, с CSS другого скина его не смешивают. Голосового диалога и
 административных экранов в скине нет, часть экранов пока выглядит просто: [ограничения](skins/rassvet/README.md#ограничения).

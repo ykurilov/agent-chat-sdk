@@ -175,7 +175,7 @@ export interface AgentChatState {
   retry: () => void;
   /** Ответ человека на запрос подтверждения; когда отвечены все запросы, ход продолжается и лента дописывается. */
   respondToApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>;
-  /** Запрос, ответ на который сейчас идёт на сервер. */
+  /** Запрос, ответ на который сейчас идёт на сервер. Пока он есть, `respondToApproval` по другим запросам ничего не делает: их кнопки держите занятыми. */
   approvalPendingId: string | null;
   /** Запрос, ответ на который не принят (нет связи, лимит, чат занят): кнопки снова доступны. */
   approvalFailure: { id: string; kind: ApprovalFailureKind; text?: string } | null;

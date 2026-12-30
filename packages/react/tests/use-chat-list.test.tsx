@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatList } from "../src/chat-list/use-chat-list";
 import { fakeChatListServer } from "./support/fake-chat-list-server";
 
@@ -355,6 +355,113 @@ describe("useChatList: удаление", () => {
     await waitFor(() => expect(result.current.status).toBe("ready"));
     act(() => result.current.requestDelete("empty"));
     expect(result.current.deleteRequest).toEqual({ id: "empty", title: null });
+  });
+});
+
+describe("useChatList: удаление без шага подтверждения и отказ у своего чата", () => {
+  async function ready(server = threeChats()) {
+    const { result } = renderList(server);
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    return { server, result };
+  }
+
+  it("confirmDelete сразу после requestDelete, без перерисовки между ними, удаляет чат", async () => {
+    const { server, result } = await ready();
+    const list = result.current;
+    await act(async () => {
+      list.requestDelete("c2");
+      await list.confirmDelete();
+    });
+    expect(server.state.chats.map((chat) => chat.id)).toEqual(["c3", "c1"]);
+    expect(result.current.items.map((item) => item.id)).toEqual(["c3", "c1"]);
+    expect(result.current.deleteRequest).toBeNull();
+  });
+
+  it("отменённый в том же обработчике запрос confirmDelete не выполняет", async () => {
+    const { server, result } = await ready();
+    const list = result.current;
+    await act(async () => {
+      list.requestDelete("c2");
+      list.cancelDelete();
+      await list.confirmDelete();
+    });
+    expect(server.listRequests("DELETE")).toHaveLength(0);
+  });
+
+  it("remove удаляет сразу, окна подтверждения нет; вместо открытого чата открывается соседний", async () => {
+    const { server, result } = await ready();
+    act(() => result.current.select("c2"));
+    await act(async () => {
+      const removing = result.current.remove("c2");
+      await Promise.resolve();
+      expect(result.current.deleteRequest).toBeNull();
+      await removing;
+    });
+    expect(server.state.chats.map((chat) => chat.id)).toEqual(["c3", "c1"]);
+    expect(result.current.activeChatId).toBe("c1");
+  });
+
+  it("remove не закрывает окно подтверждения другого чата", async () => {
+    const { result } = await ready();
+    act(() => result.current.requestDelete("c1"));
+    await act(async () => result.current.remove("c2"));
+    expect(result.current.deleteRequest).toEqual({ id: "c1", title: "Первый" });
+  });
+
+  it("два удаления сразу: оба чата уходят из списка", async () => {
+    const { result } = await ready();
+    await act(async () => {
+      await Promise.all([result.current.remove("c3"), result.current.remove("c2")]);
+    });
+    expect(result.current.items.map((item) => item.id)).toEqual(["c1"]);
+    expect(result.current.activeChatId).toBe("c1");
+  });
+
+  it("отказ remove относится к своему чату: его обещание отклонено, соседнее исполнено, общий error прежний", async () => {
+    const { server, result } = await ready();
+    server.state.busy.add("c2");
+    let outcomes: PromiseSettledResult<void>[] = [];
+    await act(async () => {
+      outcomes = await Promise.allSettled([result.current.remove("c2"), result.current.remove("c1")]);
+    });
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(["rejected", "fulfilled"]);
+    expect(result.current.items.map((item) => item.id)).toEqual(["c3", "c2"]);
+    expect(result.current.error).toBe("delete");
+  });
+
+  it("rename отвечает, вышло ли: true — название сохранено или менять нечего, false — отказ", async () => {
+    const { server, result } = await ready();
+    const rename = async (title: string) => {
+      let renamed: boolean | undefined;
+      await act(async () => {
+        renamed = await result.current.rename("c2", title);
+      });
+      return renamed;
+    };
+    expect(await rename("Новое")).toBe(true);
+    expect(await rename("Новое")).toBe(true);
+    server.state.fail.add("rename");
+    expect(await rename("Другое")).toBe(false);
+    expect(result.current.error).toBe("rename");
+  });
+
+  it("обещание, которое приложение не слушает, не становится необработанной ошибкой; confirmDelete не отклоняется", async () => {
+    const { server, result } = await ready();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    server.state.fail.add("rename").add("delete");
+    act(() => {
+      void result.current.rename("c2", "Новое");
+      void result.current.remove("c1");
+    });
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    act(() => result.current.requestDelete("c2"));
+    await act(async () => {
+      await result.current.confirmDelete();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });
 

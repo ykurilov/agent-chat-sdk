@@ -142,6 +142,27 @@ describe("AgentChat: подтверждение действий", () => {
     await waitFor(() => expect(row().getAttribute("data-approval-pending")).toBe("true"));
   });
 
+  it("два запроса: пока решение по первому в пути, второй закрыт; после ответа, в том числе отказа, он снова доступен", async () => {
+    const [question, answer] = waiting();
+    const second = { ...(answer!.parts[1] as object), toolCallId: "call-2", approval: { id: "ap2" } };
+    const server = fakeChatServer({ history: [question!, { ...answer!, parts: [...answer!.parts, second] } as HistoryMessage], resumable: true });
+    server.state.approval = { status: 200, body: { resumed: false } };
+    let release = () => {};
+    server.state.gate.approval = new Promise<void>((resolve) => (release = resolve));
+    renderAgentChat(server);
+    const pending = () => [...document.querySelectorAll('[data-kind="tool"]')].map((item) => item.getAttribute("data-approval-pending"));
+    await waitFor(() => expect(pending()).toEqual(["false", "false"]));
+    fireEvent.click(screen.getAllByLabelText("allow")[0]!);
+    await waitFor(() => expect(pending()).toEqual(["true", "true"]));
+    release();
+    await waitFor(() => expect(pending()).toEqual(["", "false"]));
+    delete server.state.gate.approval;
+    server.state.fail.add("approval");
+    fireEvent.click(screen.getByLabelText("allow"));
+    await waitFor(() => expect(document.querySelectorAll('[data-approval-failed="true"]')).toHaveLength(1));
+    expect(pending()).toEqual(["", "false"]);
+  });
+
   it("другие запросы ещё ждут (resumed: false): продолжения нет, решение отмечено", async () => {
     const server = fakeChatServer({ history: waiting(), resumable: true });
     server.state.approval = { status: 200, body: { resumed: false } };

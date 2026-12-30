@@ -14,13 +14,20 @@ export function useRassvetWords(): RassvetWords {
 
 function chatWords(labels: ResolvedChatLabels): NonNullable<RassvetWords["chat"]> {
   const { model, reasoning, image, file, levels, done } = labels.composerSettings;
-  const { parts } = labels;
+  const { parts, notices } = labels;
+  // Надписи плашек в словаре стоят в середине фразы, у детали — отдельной строкой.
+  const alone = (words: string) => capitalized(words, labels.locale ?? "ru");
   return {
     message: labels.composerLabel,
     send: labels.send,
     stop: labels.stop,
     listen: labels.voiceStart,
     stopListening: labels.voiceStop,
+    cancelListening: labels.voiceStop,
+    micConnects: labels.voiceConnecting,
+    micListens: parts.voiceListening,
+    micStops: parts.voiceStopping,
+    micTidies: labels.voicePolishing,
     addPicture: image,
     pictures: image,
     addFile: file,
@@ -71,6 +78,31 @@ function chatWords(labels: ResolvedChatLabels): NonNullable<RassvetWords["chat"]
     reconnects: labels.reconnecting,
     offline: labels.connectionLost,
     waitsForFiles: labels.sendAfterUpload.waiting,
+    sendsWhenLoaded: labels.sendAfterUpload.waiting,
+    sendsItself: labels.sendAfterUpload.waiting,
+    dontSend: labels.sendAfterUpload.cancel,
+    agentWants: labels.approvalRequested,
+    waitsForDecision: labels.approvalWaiting,
+    turnEnds: labels.approvalWaitingForTurn,
+    sendsDecision: parts.decisionSending,
+    decisionNotSent: labels.approvalFailed,
+    allow: labels.approvalAllow,
+    deny: labels.approvalDeny,
+    allowAlways: labels.approvalAlways,
+    allowed: labels.approvalAllowedMark,
+    allowedAlways: labels.approvalAlwaysMark,
+    denied: labels.approvalDeniedMark,
+    details: parts.actionDetails,
+    emptyDetail: parts.actionDetailEmpty,
+    showWhole: parts.showWhole,
+    foldBack: parts.foldBack,
+    taskDone: alone(notices.taskDone),
+    taskFailed: alone(notices.taskFailed),
+    taskCanceled: alone(notices.taskCanceled),
+    taskInterrupted: alone(notices.taskInterrupted),
+    taskTimedOut: alone(notices.taskTimedOut),
+    taskWaits: alone(notices.taskAwaitingApproval),
+    agentFirst: alone(notices.conversationStarted),
     done,
     notDone: parts.stepFailed,
     todoDone: parts.todoDone,

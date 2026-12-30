@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-videos
 
+## 0.131.0
+
+### Patch Changes
+
+- Updated dependencies [d93a352]
+- Updated dependencies [029825d]
+  - @ykurilov/agent-chat-react@0.131.0
+
 ## 0.130.0
 
 ### Patch Changes

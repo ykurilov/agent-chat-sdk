@@ -7,10 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RassvetAgentMessage } from "../src/agent-message";
 import { RassvetAgentText } from "../src/agent-text";
 import { RassvetComposer } from "../src/composer";
+import { RassvetAgentNotice } from "../src/notices";
 import { RassvetMessageEditor, RassvetUserMessage } from "../src/user-message";
 import { RassvetWidget } from "../src/widgets";
 import { useRassvetWords } from "../src/words";
-import { RassvetWorkSteps } from "../src/work";
+import { RassvetToolCallRow, RassvetWorkSteps } from "../src/work";
 import { setupBrowserStubs } from "./browser-stubs";
 
 setupBrowserStubs();
@@ -28,6 +29,9 @@ const english = (part: ReactNode) =>
   ).baseElement;
 
 const branches = { position: 1, count: 2, onNext: vi.fn() };
+const field = { value: "Hi", onValueChange: vi.fn(), onSubmit: vi.fn(), busy: false, onStop: vi.fn() };
+const requested = { state: "requested", onDecide: vi.fn(), pending: false, failed: false, canAlways: true } as const;
+const call = { toolName: "send_email", state: "running", input: { to: "", text: "line\n".repeat(20) }, open: true, onOpenChange: vi.fn() } as const;
 const code = "```js\nlet a = 1;\n```";
 const table = "| Name | Price |\n| --- | --- |\n| Tea | 5 |";
 
@@ -74,6 +78,18 @@ describe("английский словарь: в деталях «Рассве�
         modelChoice={{ providers: [{ id: "one", name: "One", models: [{ id: "a", name: "Alpha" }] }], current: { providerId: "", modelId: "" }, onChange: vi.fn(), reasoningLevels: [], reasoning: "", onReasoningChange: vi.fn() }}
       />,
     ],
+    ["просьба разрешить", ["The agent wants to: send_email", "Waiting for your decision", "Allow", "Deny", "Always in this chat", "Empty"], <RassvetToolCallRow key="r" {...call} approval={requested} />],
+    ["решать рано", ["The agent is finishing its response"], <RassvetToolCallRow key="te" {...call} approval={{ ...requested, waitingForTurn: true }} />],
+    ["решение уходит", ["Sending the decision"], <RassvetToolCallRow key="p" {...call} approval={{ ...requested, pending: true }} />],
+    ["решение не дошло", ["didn’t reach the server"], <RassvetToolCallRow key="u" {...call} approval={{ ...requested, failed: true }} />],
+    ["разрешено", ["Allowed"], <RassvetToolCallRow key="d" {...call} state="done" output="ok" approval={{ state: "allowed" }} />],
+    ["задача готова", ["Task is done"], <RassvetAgentNotice key="g" kind="task_done" title="Report" />],
+    ["агент первым", ["The agent wrote first"], <RassvetAgentNotice key="o" kind="conversation_started" title="" />],
+    ["ожидание загрузки", ["Will send once the files finish uploading", "Don’t send"], <RassvetComposer key="l" {...field} pendingSend={{ onCancel: vi.fn() }} />],
+    ["микрофон подключается", ["Connecting to the microphone"], <RassvetComposer key="mc" {...field} voice={{ state: "connecting", onToggle: vi.fn() }} />],
+    ["микрофон слушает", ["Listening."], <RassvetComposer key="ml" {...field} voice={{ state: "listening", onToggle: vi.fn() }} />],
+    ["диктовка кончается", ["Finishing dictation"], <RassvetComposer key="ms" {...field} voice={{ state: "stopping", onToggle: vi.fn() }} />],
+    ["текст причёсывают", ["Tidying up the text"], <RassvetComposer key="mt" {...field} voice={{ state: "idle", polishing: true, onToggle: vi.fn() }} />],
     ["закрытый вопрос", ["Question closed"], <RassvetWidget key="q" kind="choice" active={false} pending={false} question="Where?" options={["Sea", "Hills"]} onChoose={vi.fn()} />],
     ["сорвавшийся шаг", ["didn’t work"], <RassvetWorkSteps key="s" {...({ state: "done", count: 1, steps: [{ key: "1", phrase: "Searching", failed: true }], open: true, onOpenChange: vi.fn() } as never)} />],
   ])("%s", (_name, expected, part) => {

@@ -1,5 +1,9 @@
 # @ykurilov/agent-chat-core
 
+## 0.131.0
+
+No changes in this release.
+
 ## 0.130.0
 
 No changes in this release.

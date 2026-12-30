@@ -2309,6 +2309,8 @@ import { ChatWorkspace } from "@ykurilov/agent-chat-skin-rassvet/chat";
 
 `AgentChat`, `ChatWorkspace` и `AgentPanel` из `/chat` используют Рассвет без `skin`. Для экранов из `@ykurilov/agent-chat-react` передайте `rassvetSkin` из корня пакета, для `AgentMemory` — `rassvetMemorySkin`.
 
+В приложении уже есть рамка `AppFrame` из `@ykurilov/rassvet` — вместо `ChatWorkspace` поставьте в неё `AgentChat`, а чаты из `useChatList` отдайте в `lists`: `rename` и `remove` строки зовут `chats.rename` и `chats.remove`. [Пример](../skins/rassvet/README.md#чат-внутри-своей-рамки-рассвета).
+
 Тема только светлая. CSS задаёт стили всей страницы, вместе с CSS другого скина его не подключают. Голосового диалога, `composerOptions`, `AppShellChatWorkspace` и экранов песочницы, сценариев, навыков, MCP и мессенджеров в этом скине нет. Часть экранов пока выглядит просто. [Полный список ограничений](../skins/rassvet/README.md#ограничения).
 
 ## Скин Одуванчик

@@ -115,4 +115,39 @@ describe("чат в скине «Рассвет»", () => {
     expect(feed().getByText("тепло").closest("strong, b")).not.toBeNull();
     expect(feed().getAllByText(/weather/).length).toBeGreaterThan(0);
   });
+
+  const asks = (id: string, folder: string) => ({ type: "tool-delete_notes", title: "Удалить заметки", toolCallId: id, state: "approval-requested", input: { folder }, approval: { id } });
+  const helperAsks = (id: string, folder: string) => ({
+    type: "tool-helper_editor",
+    toolCallId: id,
+    state: "output-available",
+    input: { task: "Удали" },
+    output: { task: "Удали", steps: [], text: "", status: "awaiting_approval", pendingApproval: { approvalId: id, toolName: "delete_notes", title: "Удалить заметки", input: { folder } } },
+  });
+
+  it.each([
+    ["агент", asks],
+    ["помощники", helperAsks],
+  ])("%s, два запроса сразу: нажатие на второй, пока решение по первому в пути, его не запирает", async (_name, part) => {
+    const server = fakeChatServer({
+      history: [
+        { id: "u1", role: "user", parts: [{ type: "text", text: "Удали" }] },
+        { id: "a1", role: "assistant", parts: [part("ap1", "первая"), part("ap2", "вторая")], metadata: { status: "awaiting_approval" } },
+      ],
+    });
+    server.state.approval = { status: 200, body: { resumed: false } };
+    let release = () => {};
+    server.state.gate.approval = new Promise<void>((resolve) => (release = resolve));
+    openChat(server);
+    const allow = (folder: string) => within(screen.getAllByRole("group", { name: "Агент хочет: Удалить заметки" }).find((group) => group.textContent?.includes(folder))!).getByRole("button", { name: "Разрешить" });
+    await screen.findAllByRole("button", { name: "Разрешить" });
+    fireEvent.click(allow("первая"));
+    fireEvent.click(allow("вторая"));
+    expect(server.requestsTo("approval")).toHaveLength(1);
+    await act(async () => release());
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Разрешить" })).toHaveLength(1));
+    await waitFor(() => expect(allow("вторая").getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(allow("вторая"));
+    await waitFor(() => expect(server.requestsTo("approval").map(({ url }) => url.split("/").at(-1))).toEqual(["ap1", "ap2"]));
+  });
 });

@@ -1,10 +1,10 @@
 import type { AgentNoticeViewProps, ChatSkin, ErrorNoticeKind, StaffMessageView, TaskCardView } from "@ykurilov/agent-chat-react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
-import { Button, ReplyFailure, ReplyText, RoomLine, TalkLine } from "@ykurilov/rassvet";
+import { AgentNotice, Button, ReplyFailure, ReplyText, RoomLine, TalkLine } from "@ykurilov/rassvet";
 import type { ReplyFailureProps } from "@ykurilov/rassvet";
 import type { ComponentProps } from "react";
 import { Disclosure } from "./disclosure";
-import { ToolApprovalCard, useDecisionMark } from "./tool-approval";
+import { approvalAnswerOf } from "./tool-approval";
 
 const failureKinds: Record<ErrorNoticeKind, ReplyFailureProps["kind"]> = {
   overloaded: "overload",
@@ -67,11 +67,13 @@ export function RassvetServiceLine({ text }: { text: string }) {
   );
 }
 
-/** Лимит. Временно до п.50. Без текста — пустая область для диктора, места не занимает. */
+const spendingLines = { none: "none", warning: "limitNear", exhausted: "limit" } as const;
+
+/** Лимит: строка `TalkLine` пакета. Без текста она места не занимает, но диктор услышит первые же слова. */
 export function RassvetSpendingNotice({ id, state, text }: ComponentProps<NonNullable<ChatSkin["SpendingNotice"]>>) {
   return (
-    <div id={id} role="status" tabIndex={-1} {...(state === "none" ? { "data-spending-empty": "" } : { "data-spending-state": state, className: "rassvet-card" })}>
-      {text}
+    <div data-spending-state={state}>
+      <TalkLine id={id} about={spendingLines[state]} text={text} />
     </div>
   );
 }
@@ -96,30 +98,19 @@ export function RassvetStaffMessage({ text, staffName }: StaffMessageView) {
   );
 }
 
-const noticeLabel = {
+const finishedTaskNotices = {
   task_done: "taskDone",
   task_failed: "taskFailed",
   task_canceled: "taskCanceled",
   task_interrupted: "taskInterrupted",
   task_timed_out: "taskTimedOut",
-  task_awaiting_approval: "taskAwaitingApproval",
-  conversation_started: "conversationStarted",
 } as const;
 
-/** Служебное сообщение о фоновой задаче. Временно до п.49. */
+/** Служебное сообщение о фоновой задаче и «агент написал первым»: деталь `AgentNotice` пакета. */
 export function RassvetAgentNotice({ kind, title, result, errorText, approval }: AgentNoticeViewProps) {
-  const labels = useChatLabels();
-  const decisionMark = useDecisionMark(approval);
-  return (
-    <div role="note" data-notice-kind={kind} className="rassvet-card">
-      <p className="rassvet-hint">
-        {labels.notices[noticeLabel[kind]]} {title && <span className="rassvet-loud">{title}</span>} {decisionMark}
-      </p>
-      {result && <p className="rassvet-said">{result}</p>}
-      {errorText && <p className="rassvet-fault">{errorText}</p>}
-      {approval?.state === "requested" && <ToolApprovalCard name={title} input={undefined} approval={approval} />}
-    </div>
-  );
+  if (kind === "conversation_started") return <AgentNotice about="agentFirst" {...(title && { title })} />;
+  if (kind === "task_awaiting_approval") return <AgentNotice about="taskWaits" title={title} {...(approval && { approval: approvalAnswerOf(approval) })} />;
+  return <AgentNotice about={finishedTaskNotices[kind]} title={title} {...(result && { text: result })} {...(errorText && { why: errorText })} />;
 }
 
 const finishedTask = (status: TaskCardView["status"]) => !["queued", "running", "awaiting_approval"].includes(status);
