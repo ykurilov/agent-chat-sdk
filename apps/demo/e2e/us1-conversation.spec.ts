@@ -25,6 +25,24 @@ test("сообщение сразу в ленте, ответ растёт, ра
   await expect(answer.getByText("Разбираю вопрос и прикидываю, как ответить понятнее.")).toBeVisible();
 });
 
+for (const skin of ["default", "tandem", "rassvet"] as const) {
+  test(`${skin}: Enter, пока история чата грузится, не теряется — вопрос уходит сам`, async ({ page }) => {
+    let releaseHistory!: () => void;
+    const historyHeld = new Promise<void>((resolve) => (releaseHistory = resolve));
+    await page.route(/\/api\/chat\/[^/?]+(\?.*)?$/, async (route) => {
+      await historyHeld;
+      await route.continue();
+    });
+    await signIn(page, "Анна", "/", skin);
+    await send(page, "Привет");
+    await expect(page.getByRole("textbox", { name: "Сообщение" })).toHaveValue("Привет");
+    releaseHistory();
+    await expect(page.getByRole("log").getByText("Привет! Вот короткий пример", { exact: false })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Сообщение" })).toHaveValue("");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
 test("таблица и код отформатированы, копирование ответа и кода работает", async ({ page }) => {
   await signIn(page);
   await send(page, "Покажи таблицу и код");

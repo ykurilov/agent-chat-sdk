@@ -42,6 +42,15 @@ export function closeStoppedToolCalls(parts: readonly MessagePart[]): MessagePar
   });
 }
 
+/** Есть вызов, чей итог сервер мог сохранить уже после «Стопа»: запущен или разрешён человеком. */
+export function hasUnfinishedToolCall(parts: readonly MessagePart[]): boolean {
+  return parts.some((part) => {
+    if (!isToolPart(part)) return false;
+    const { state, preliminary, approval } = part as ToolPartView;
+    return state === "input-available" || (state === "output-available" && preliminary === true) || (state === "approval-responded" && approval?.approved === true);
+  });
+}
+
 /** Модель не дописала вход вызова. С ответом или решением человека это другое: вызов «в пути» (use-agent-chat.ts, «ВНИМАНИЕ»). */
 function isUnwrittenCall(part: MessagePart): boolean {
   if (!isToolPart(part)) return false;

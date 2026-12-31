@@ -14,6 +14,7 @@ import {
   hiddenStateKeyOf,
   createRunningAnswerRegistry,
   DuplicateMessageError,
+  ImageRetryError,
   InvalidChatTitleError,
   InvalidMessageError,
   InvalidModelChoiceError,
@@ -403,6 +404,8 @@ export function createChatServer(options: ChatHandlerOptions): { handler: ChatHa
   if (options.subjectChats && !options.storage.findChatBySubject) {
     throw new Error("subjectChats требует хранилища с findChatBySubject: хранилище приложения его не умеет.");
   }
+  /** Вызовы, которые экрану нужны целиком и сразу: по ним рисуются виджеты и места картинок с повтором. */
+  const uncompactedTools = [...(options.agent.widgets?.custom?.map((widget) => widget.name) ?? []), ...(options.imageRetry ? [options.imageRetry.toolName] : [])];
   const service = createChatService({
     ...serviceOptionsOf(options),
     registry: createRunningAnswerRegistry(),
@@ -487,6 +490,12 @@ export function createChatServer(options: ChatHandlerOptions): { handler: ChatHa
       if (Object.hasOwn(body, "toolOutputs")) return errorResponse(400, "invalid");
       const answer = await service.editAnswer(userId, chatId, rest[0]!, { text, ...(data !== undefined && { data: data as Record<string, unknown> }) });
       return Response.json({ messageId: answer.id });
+    }
+
+    if (options.imageRetry && chatId !== undefined && action === "messages" && rest.length === 2 && rest[1] === "image-retry" && method === "POST") {
+      const { toolCallId, number } = ((await readJsonBody(request)) ?? {}) as { toolCallId?: unknown; number?: unknown };
+      if (typeof toolCallId !== "string" || toolCallId === "" || !Number.isInteger(number) || (number as number) < 1) return errorResponse(400, "invalid");
+      return Response.json(await service.retryImage(userId, chatId, { messageId: rest[0]!, toolCallId, number: number as number }), { status: 202 });
     }
 
     if (options.attachments) {
@@ -597,7 +606,7 @@ export function createChatServer(options: ChatHandlerOptions): { handler: ChatHa
         const full = JSON.stringify({ ...history, backgroundTasks: background !== undefined });
         const headers = { "cache-control": "private, no-store", "x-agent-chat-history-version": versionOf(full) };
         if (query.get("history") !== "compact") return new Response(full, { headers: { ...headers, "content-type": "application/json" } });
-        return Response.json({ ...compactHistory(history, query, options.agent.widgets?.custom?.map(widget => widget.name)), backgroundTasks: background !== undefined }, { headers });
+        return Response.json({ ...compactHistory(history, query, uncompactedTools), backgroundTasks: background !== undefined }, { headers });
       } catch (error) {
         if (error instanceof HistoryViewConflict) return errorResponse(409, "history_changed");
         if (error instanceof InvalidHistoryView) return errorResponse(400, "invalid");
@@ -643,7 +652,7 @@ export function createChatServer(options: ChatHandlerOptions): { handler: ChatHa
       const messageId = parseMessageId(await readJsonBody(request));
       if (!messageId) return errorResponse(400, "invalid");
       const history = await service.selectBranch(userId, chatId, messageId);
-      return Response.json(new URL(request.url).searchParams.get("history") === "compact" ? compactHistory(history, new URL(request.url).searchParams, options.agent.widgets?.custom?.map(widget => widget.name)) : history, { headers: { "cache-control": "private, no-store" } });
+      return Response.json(new URL(request.url).searchParams.get("history") === "compact" ? compactHistory(history, new URL(request.url).searchParams, uncompactedTools) : history, { headers: { "cache-control": "private, no-store" } });
     }
 
     if (action === "regenerate" && method === "POST") {
@@ -861,6 +870,10 @@ function errorToResponse(error: unknown): Response {
   if (error instanceof AnswerEditError) {
     const status = error.kind === "chat_not_found" || error.kind === "message_not_found" ? 404 : error.kind === "answer_busy" || error.kind === "not_on_current_branch" ? 409 : 400;
     return Response.json({ error: { kind: "answer_edit", reason: error.kind } }, { status });
+  }
+  if (error instanceof ImageRetryError) {
+    const status = error.kind === "not_found" || error.kind === "unavailable" ? 404 : 409;
+    return Response.json({ error: { kind: "image_retry", reason: error.kind } }, { status });
   }
   if (error instanceof RequestBodyTooLargeError) return errorResponse(413, "too_large");
   if (error instanceof ChatNotFoundError) return errorResponse(404, "not_found");

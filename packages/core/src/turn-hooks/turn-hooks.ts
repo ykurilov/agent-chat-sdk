@@ -1,3 +1,4 @@
+import type { ImagePlaceRef } from "../image-retry/image-retry";
 import type { AgentChannel, Chat, ChatError, ChatSubject, FinalAnswerStatus, StoredMessage, TokenUsage } from "../conversation/types";
 
 /** Что человек делает с чатом, когда приложение решает, пускать ли ход. */
@@ -60,6 +61,12 @@ export type BeforeTurnHandler = (input: {
    * ответ или отказ, нет. Отказ дойдёт только до журнала — сообщить человеку может само приложение.
    */
   unattended?: true;
+  /**
+   * Это повтор одной картинки (`retryImage`, действие `retry`), а не ответа: хода агента и `afterTurn` не будет.
+   * Начался — `turnNotStarted` не зовётся (генерация идёт, расход запишется), не начался — зовётся с этим же полем.
+   * `{ hold }` и `{ reply }` здесь — отказ: ответить некуда.
+   */
+  imageRetry?: ImagePlaceRef;
 } & AbandonedAnswers) => Promise<BeforeTurnDecision | void> | BeforeTurnDecision | void;
 
 /**
@@ -92,14 +99,14 @@ export type TurnNotStartedReason =
   | "invalid"
   /** Чат закрыли, пока ход запускался (`closeChat` между проверкой и началом хода). */
   | "chat_closed"
-  /** Хода и не будет: проверка без хода (`assertTurnAllowed`), ответ ждёт ещё решений, служебное сообщение без ответа. */
+  /** Хода и не будет: проверка без хода (`assertTurnAllowed`), ответ ждёт ещё решений, служебное сообщение без ответа, повторяемая картинка уже рисуется или готова. */
   | "no_turn"
   /** Сбой (база, сеть): ход не начат. */
   | "error";
 
 /**
  * Ход не начался, хотя `beforeTurn` его пропустил: приложение снимает свой резерв. Каждый пропуск `beforeTurn`
- * закрывается ровно одним: ходом (`afterTurn`) или этим хуком. Ошибка хода наружу прежняя; бросок хука — в журнал.
+ * закрывается ровно одним: ходом (`afterTurn`), начатым повтором картинки (`imageRetry`) или этим хуком. Ошибка хода наружу прежняя; бросок хука — в журнал.
  */
 export type TurnNotStartedHandler = (input: {
   userId: string;
@@ -111,6 +118,8 @@ export type TurnNotStartedHandler = (input: {
   burstMessageIds?: string[];
   /** Ход без вызова, как в `beforeTurn`: об отказе (например, `spending_limit`) человеку может сказать только приложение. */
   unattended?: true;
+  /** Повтор одной картинки, как в `beforeTurn`: он не начался. */
+  imageRetry?: ImagePlaceRef;
   reason: TurnNotStartedReason;
 } & AbandonedAnswers) => Promise<void> | void;
 

@@ -18,6 +18,8 @@ export type ChatWatchEvent =
   | { type: "branch-selected"; messageId: string }
   /** Сообщение человека записано без хода (`beforeTurn` вернул `{ hold: true }`): ход придёт позже. */
   | { type: "turn-held"; messageId: string }
+  /** Повтор одной картинки ответа начался или кончился. */
+  | { type: "image-retry-changed"; messageId: string }
   | { type: "chat-closed"; closed: { code: string; message: string } }
   | { type: "chat-reopened" }
   /** Состояние чата сменилось (ход, смена ветки, правка ответа — в том числе в другой вкладке). */
@@ -37,6 +39,8 @@ export type WatchChatOptions = {
   /** Called for every reconnect too: use the latest successfully loaded snapshot. */
   historyVersion?: () => string | undefined;
   onOpen?: (historyMatches: boolean) => void;
+  /** Открытый поток закрылся: до следующего `onOpen` события теряются. */
+  onClose?: () => void;
   onEvent: (event: ChatWatchEvent) => void;
 };
 
@@ -120,6 +124,7 @@ async function readOnce(options: WatchChatOptions): Promise<"opened" | "failed" 
     clearTimeout(silenceTimer);
     options.signal.removeEventListener("abort", stopConnection);
     connection.abort();
+    if (opened) options.onClose?.();
   }
 }
 

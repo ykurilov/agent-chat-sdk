@@ -14,7 +14,7 @@ export type {
   MessageAttachmentsView,
 } from "./attachments-contract";
 export type { AgentChatProps, AgentChatTransport } from "./agent-chat";
-export type { AgentChatExtensions, NoticeLines, CustomWidgets, DiagramsClient, ImagesClient, VideosClient } from "./agent-chat-extensions";
+export type { AgentChatExtensions, NoticeLines, CustomWidgets, DiagramsClient, ImageRetryOfCall, ImagesClient, VideosClient } from "./agent-chat-extensions";
 export type { AppNotice } from "./notices/agent-notices";
 export type { MediaViewerItem } from "./media-viewer/media-viewer-types";
 export type { MessageAction, MessageActionContext, MessageActionTarget } from "./message-actions";
@@ -37,6 +37,7 @@ export type {
   ChatErrorDetails,
   ChatErrorKind,
   ChatMessageMetadata,
+  ImageRetryView,
   ErrorNoticeKind,
   ChatModelChoice,
   CompactionMarker,

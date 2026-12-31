@@ -67,6 +67,16 @@ export type { BranchFork } from "./conversation/branches";
 export { withoutGlueFragments } from "./conversation/glue-fragments";
 export { closeOpenParts, sameReadParts, withOpenPartsClosed } from "./conversation/open-parts";
 export { loadCurrentBranch, loadCurrentBranchLinks } from "./conversation/load-current-branch";
+export { ImageRetryError } from "./image-retry/image-retry";
+export type {
+  ImagePlaceRef,
+  ImageRetry,
+  ImageRetryCall,
+  ImageRetryErrorKind,
+  ImageRetryOutcome,
+  ImageRetryStart,
+  ImageRetryView,
+} from "./image-retry/image-retry";
 export { answerEditOf } from "./conversation/answer-edit-record";
 export type { AnswerEditRecord, AnswerEditedInput, AnswerEditedHandler } from "./conversation/answer-edit-record";
 export type { AnswerEdit, AnswerEditErrorKind } from "./conversation/answer-edit";
@@ -315,6 +325,7 @@ export { STEP_RESET_PART_TYPE, STEPS_MAY_RESET_PART_TYPE, withoutResetSteps } fr
 export type { StepResetData } from "./agent-run/step-reset";
 export type { ToolResultLimitSetting } from "./agent-run/tool-result-limit";
 export { DEFAULT_TOOL_TIMEOUT_MS, TOOL_TIMEOUT_HINT, declareToolTimeout } from "./agent-run/tool-timeout";
+export { RESULT_AFTER_STOP, declareResultAfterStop } from "./agent-run/result-after-stop";
 export type { ToolTimeoutSetting } from "./agent-run/tool-timeout";
 export { repairToolArguments } from "./agent-run/tool-arguments-repair";
 export type { RepairToolInput } from "./agent-run/repair-tool-call";

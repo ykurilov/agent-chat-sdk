@@ -1,7 +1,7 @@
 import { cn } from "@tandem/ui";
 import type { GeneratedImagesView } from "@ykurilov/agent-chat-react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
-import { ImageOff, Loader2 } from "./icons";
+import { ImageOff, Loader2, RotateCcw } from "./icons";
 import type { CSSProperties } from "react";
 
 /** Классы пропорций целиком: Tailwind находит их в исходнике. Незнакомая пропорция — квадрат. */
@@ -48,6 +48,21 @@ function ReadyImage({ item, className, imageClassName, style }: { item: ReadyIte
   );
 }
 
+/** «Повторить» на плитке: заново рисуется только эта картинка. */
+function RetryButton({ onRetry }: { onRetry: () => void }) {
+  const labels = useChatLabels();
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      className="tandem-focus mt-1 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-[var(--radius-nested)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--canvas)]"
+    >
+      <RotateCcw aria-hidden="true" className="size-3.5 shrink-0" />
+      {labels.retry}
+    </button>
+  );
+}
+
 const captionClass = "text-xs leading-snug text-[var(--foreground-muted)]";
 
 /**
@@ -80,17 +95,18 @@ function WideImages({ items }: GeneratedImagesView) {
  * Картинки агента (договор скина, версия 13): сетка плиток одной пропорции. Заглушка, готовая и упавшая картинка
  * занимают одно место — лента не прыгает при замене. Упавшая подписана словами, «Стоп» — надписью под сеткой.
  * Версия 26: `wide` — картинки по ширине ответа (библиотека), `caption` — видимая подпись под плиткой.
+ * Версия 45: `places` — остановленные картинки тоже плитками, у несозданных — «Повторить» только эту картинку.
  */
 export function OduvanchikGeneratedImages(view: GeneratedImagesView) {
   const labels = useChatLabels();
   if (view.wide) return <WideImages {...view} />;
-  const { ordered, aspectRatio, items, stopped } = view;
+  const { ordered, aspectRatio, items, places, stopped } = view;
   const aspect = aspectClasses[aspectRatio] ?? "aspect-square";
   const tile = cn(tileBase, aspect);
   return (
     <div className="flex flex-col gap-2">
       <ul className={cn("grid w-full gap-2", gridColumns(ordered))}>
-        {items.map((item) => (
+        {(places ?? items).map((item) => (
           <li key={item.key}>
             {item.state === "ready" ? (
               item.caption ? (
@@ -108,19 +124,27 @@ export function OduvanchikGeneratedImages(view: GeneratedImagesView) {
                   {labels.images.loading}
                 </span>
               </div>
+            ) : item.state === "stopped" ? (
+              <div data-tile="stopped" className={cn(tile, "grid place-items-center border-dashed bg-[var(--canvas)] p-2")}>
+                <span className="flex min-w-0 flex-col items-center gap-1 text-center">
+                  <span className="text-xs text-[var(--foreground-muted)]">{labels.images.stopped}</span>
+                  {item.onRetry && <RetryButton onRetry={item.onRetry} />}
+                </span>
+              </div>
             ) : (
               <div data-tile="failed" className={cn(tile, "grid place-items-center border-dashed bg-[var(--canvas)] p-2")}>
                 <span className="flex min-w-0 flex-col items-center gap-1 text-center">
                   <ImageOff aria-hidden="true" className="size-4 text-[var(--destructive-text)]" />
                   <span className="text-xs font-semibold text-[var(--destructive-text)]">{labels.images.failed}</span>
                   {item.reason && <span className="line-clamp-3 break-words text-[11px] text-[var(--foreground-subtle)]">{item.reason}</span>}
+                  {item.onRetry && <RetryButton onRetry={item.onRetry} />}
                 </span>
               </div>
             )}
           </li>
         ))}
       </ul>
-      {stopped && <p className="text-xs text-[var(--foreground-muted)]">{labels.images.stopped}</p>}
+      {stopped && !places && <p className="text-xs text-[var(--foreground-muted)]">{labels.images.stopped}</p>}
     </div>
   );
 }

@@ -522,13 +522,17 @@ function mediaStep(question: string, toolResults: number, toolsText: string, too
     ? { prompt: "Рыжий кот на подоконнике", count: 1 }
     : /^нарисуй три картинки/i.test(text)
       ? { prompt: "Три рыжих кота #fail:%label%:3", count: 3 }
-      : /^нарисуй восемь картинок/i.test(text)
-        ? { prompt: "Восемь рыжих котов #slow:%label%", count: 8 }
-        : null;
+      : /^нарисуй четыре картинки/i.test(text)
+        ? { prompt: "Четыре рыжих кота #fail:%label%:2 #refuse:%label%:3 #hold:%label%:5", count: 4 }
+        : /^нарисуй восемь картинок, пять держи/i.test(text)
+          ? { prompt: `Восемь рыжих котов #late:%label%:3${[4, 5, 6, 7, 8].map((number) => ` #hold:%label%:${number}`).join("")}`, count: 8 }
+          : /^нарисуй восемь картинок/i.test(text)
+          ? { prompt: "Восемь рыжих котов #slow:%label%", count: 8 }
+          : null;
   if (!order) return null;
   if (toolResults === 0) {
     const label = /метка\s+([\w-]+)/i.exec(text)?.[1] ?? crypto.randomUUID();
-    const input = { prompt: order.prompt.replace("%label%", label), count: order.count, aspectRatio: "1:1" };
+    const input = { prompt: order.prompt.replaceAll("%label%", label), count: order.count, aspectRatio: "1:1" };
     return toolCallStep("Закажу картинки.", "generate_images", input, widgetCallId());
   }
   const [, made, ordered] = /"создано":(\d+),"заказано":(\d+)/.exec(plainResults(toolsText)) ?? [];

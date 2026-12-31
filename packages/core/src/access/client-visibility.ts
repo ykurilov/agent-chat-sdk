@@ -170,7 +170,7 @@ export function clientVisibilityOf(
       });
       const parts = kept.map((part) => visibleModelFallback(withoutProviderData(part)));
       const metadata = placesThoughts ? withShownTitles(visibleMetadata(message.metadata), shownTitles) : visibleMetadata(message.metadata);
-      return { ...message, parts, ...(message.metadata !== undefined && { metadata }) };
+      return { ...message, parts, ...(message.metadata !== undefined && { metadata: hidesTools ? withShownImageRetries(metadata, parts) : metadata }) };
     },
 
     visibleChunks(stream) {
@@ -220,6 +220,14 @@ export function clientVisibilityOf(
       );
     },
   };
+}
+
+/** Повторы картинок — только у видимых вызовов: причина сбоя скрытого инструмента не для экрана. */
+function withShownImageRetries(metadata: unknown, parts: ReadonlyArray<{ type: string }>): unknown {
+  if (typeof metadata !== "object" || metadata === null || !("imageRetries" in metadata)) return metadata;
+  const { imageRetries, ...rest } = metadata as { imageRetries: Array<{ toolCallId: string }> };
+  const shown = imageRetries.filter(({ toolCallId }) => parts.some((part) => (part as { toolCallId?: string }).toolCallId === toolCallId));
+  return shown.length > 0 ? { ...rest, imageRetries: shown } : rest;
 }
 
 /** Метаданные с заголовками по местам экрана; заголовков нет — без ключа. */

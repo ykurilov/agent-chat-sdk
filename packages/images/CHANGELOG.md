@@ -1,5 +1,30 @@
 # @ykurilov/agent-chat-images
 
+## 0.133.0
+
+### Minor Changes
+
+- 64b5b8f: Повтор одной картинки в ответе: «Повторить» на месте несозданной или остановленной картинки рисует заново только её. Соседние картинки и текст не меняются. Включается на сервере: `imageRetry: images.retry` в `createChatHandler`. Без этой строки всё как раньше. Договор скина 45, всё новое необязательно. Рассвету нужен `@ykurilov/rassvet` от 0.1.6.
+  
+  В ошибках `generate_images` появилась пометка `повтор: false`: отказ по содержанию и картинка сверх предела за ход. Отказы Runware `invalidProviderContent` и `sensitiveContentDetected` теперь имеют вид `content`.
+  
+  `beforeTurn` и `turnNotStarted` получают поле `imageRetry`, когда повторяют одну картинку. Повтор начался — `turnNotStarted` не зовётся: квота потрачена.
+
+### Patch Changes
+
+- 490913b: Готовые картинки больше не пропадают после «Стопа». Раньше всё, что нарисовалось и оплачено, терялось вместе с остановленным вызовом. Теперь готовые остаются на своих местах, и после перезагрузки тоже, а повтор есть только у недорисованных. На экране они появляются сами, без перезагрузки и без `/watch`, а остановленный ответ не «оживает». Менять в приложении ничего не нужно.
+  
+  Свой инструмент может так же: `declareResultAfterStop(tool, waitMs)` из ядра — после «Стопа» ядро коротко ждёт его итог и сохраняет в ответе. Остальные инструменты закрываются как раньше.
+- Updated dependencies [64b5b8f]
+- Updated dependencies [490913b]
+- Updated dependencies [2c5e7b2]
+- Updated dependencies [b6f7914]
+- Updated dependencies [9f99e2c]
+  - @ykurilov/agent-chat-core@0.133.0
+  - @ykurilov/agent-chat-react@0.133.0
+  - @ykurilov/agent-chat-attachments@0.133.0
+  - @ykurilov/agent-chat-web-tools@0.133.0
+
 ## 0.132.1
 
 ### Patch Changes

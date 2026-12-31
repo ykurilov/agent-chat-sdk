@@ -101,6 +101,8 @@ const chat = createChatServer({
   turnNotStarted: async ({ userId, messageId }) => { await releaseAttempt(userId, messageId); },
   ```
 
+- **Повтор одной картинки** приходит в `beforeTurn` как `retry` с полем `imageRetry`. Хода за ним нет: `afterTurn` не будет, а
+  `turnNotStarted` придёт, только если повтор не начался ([подробно](images.md#повтор-одной-картинки)).
 - **Какие ответы уходят с ветки.** У «Переделать» (`regenerate`), правки вопроса (`edit`) и «Повторить» (`retry`) хук
   получает `abandonedAnswerIds` — ответы агента, которые уйдут с текущей ветки, сверху вниз, — и `previousAnswerId` — ответ,
   который заменит новый (переделываемый, ответ на правленый вопрос или оборванный ответ, который «Повторить» заменяет

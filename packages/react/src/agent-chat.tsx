@@ -436,8 +436,8 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
   );
   const mediaViewer = useMediaViewer({ getItems: getViewerItems, resetKey: `${chatId}:${feedView.epoch}` });
   const describeImages = useMemo(
-    () => imagesShown && describeGeneratedImages(imagesShown, { api, chatId, open: skin.MediaViewer && mediaViewer.open }),
-    [imagesShown, api, chatId, skin.MediaViewer, mediaViewer.open],
+    () => imagesShown && describeGeneratedImages(imagesShown, { api, chatId, open: skin.MediaViewer && mediaViewer.open, retry: chat.imageRetryOf }),
+    [imagesShown, api, chatId, skin.MediaViewer, mediaViewer.open, chat.imageRetryOf],
   );
   const describeAttachments = useMemo(
     () => describeWithViewer(describeFiles, skin.MediaViewer && mediaViewer.open),
@@ -775,7 +775,12 @@ function AgentChatBody({ history, header, completion, composerOptions, api, chat
   // Пока файлы грузятся, нажатие не мёртвое: оно запоминается и уходит само, когда загрузка закончится.
   const filesUploading = uploadsInProgress(composerAttachments);
   const filesSendable = sendingFiles && (attachments!.ready || filesUploading);
-  const canSubmit = sendingFiles ? chat.loaded && !chat.busy && !sendingBlocked && filesSendable : chat.canSubmit;
+  // История ещё грузится — тоже не мёртвое: `chat.submit` запомнит нажатие и отправит текст, как только она придёт.
+  const historyLoading =
+    !chat.loaded && !chat.busy && !sendingBlocked && chat.connection === "online" && !chat.loadFailed && !chat.notFound && !chat.accessRefusal && !chat.refusal;
+  const canSubmit = sendingFiles
+    ? chat.loaded && !chat.busy && !sendingBlocked && filesSendable
+    : chat.canSubmit || (historyLoading && chat.value.trim().length > 0);
   // Поправка во время ответа: с файлами — когда они загружены (или грузятся), без них — когда есть текст.
   const canSteer = chat.canSteer && (sendingFiles ? filesSendable : chat.value.trim().length > 0);
   const canSend = chat.loaded && !chat.busy && !sendingBlocked;
@@ -1277,7 +1282,7 @@ const AgentAnswer = memo(function AgentAnswer({
       show(<StrippedMediaPart key={key} partId={partKey(message.id, index)} />);
       return;
     }
-    const imagesView = isToolUIPart(part) ? describeImages?.(part) : undefined;
+    const imagesView = isToolUIPart(part) ? describeImages?.(part, message) : undefined;
     const videoView = isToolUIPart(part) && extensions.videos && getToolName(part) === extensions.videos.toolName ? extensions.videos.describe(part) : undefined;
     if (part.type === "reasoning") {
       if (extensions.reasoningVisible === false) return;

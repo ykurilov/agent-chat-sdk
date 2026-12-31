@@ -1,6 +1,6 @@
 {
   "name": "@ykurilov/agent-chat-skin-rassvet",
-  "version": "0.132.1",
+  "version": "0.133.0",
   "license": "MIT",
   "type": "module",
   "sideEffects": [
@@ -46,7 +46,7 @@
   },
   "dependencies": {
     "@ykurilov/agent-chat-react": "workspace:*",
-    "@ykurilov/rassvet": "^0.1.5"
+    "@ykurilov/rassvet": "^0.1.6"
   },
   "peerDependencies": {
     "react": "~19.0.1 || ~19.1.2 || ^19.2.1",

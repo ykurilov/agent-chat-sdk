@@ -1,5 +1,6 @@
 import { ChatClosedError } from "../access/chat-closure";
 import type { Chat } from "../conversation/types";
+import type { ImagePlaceRef } from "../image-retry/image-retry";
 import { ChatBusyError } from "../running-answers/running-answer-registry";
 import { TooManyTurnsError } from "../running-answers/turn-slots";
 import { SpendingLimitReachedError } from "../spending/spending-limits";
@@ -20,6 +21,8 @@ export interface TurnGateInput extends AbandonedAnswers {
   burstMessageIds?: string[];
   /** Ход на пачку без вызова (обход ждущих пачек). */
   unattended?: true;
+  /** Повтор одной картинки: нового ответа нет, готовому тексту встать некуда. */
+  imageRetry?: ImagePlaceRef;
 }
 
 /**
@@ -45,7 +48,7 @@ const REPLY_ACTIONS: ReadonlySet<TurnAction> = new Set(["send", "edit", "regener
 
 /**
  * Проверка приложения перед ходом: пускает или отказывает до любой записи. Каждый пропуск закрывается ровно одним:
- * начатым ходом или `turnNotStarted`.
+ * начатым ходом (или повтором картинки) или `turnNotStarted`.
  */
 export interface TurnGate {
   /**
@@ -93,6 +96,7 @@ export function createTurnGate(hooks: {
       ...(input.messageId !== undefined && { messageId: input.messageId }),
       ...(input.burstMessageIds && { burstMessageIds: [...input.burstMessageIds] }),
       ...(input.unattended && { unattended: true as const }),
+      ...(input.imageRetry && { imageRetry: { ...input.imageRetry } }),
       ...abandonedOf(input),
     });
     if (!decision) return TURN;
@@ -106,7 +110,7 @@ export function createTurnGate(hooks: {
         logError(`beforeTurn вернул неверный готовый текст (чат ${input.chat.id}, действие ${input.action}): ${error.message}`, error);
         throw error;
       }
-      return REPLY_ACTIONS.has(input.action) ? { kind: "reply", text } : new TurnRefusedError({ code: TURN_HELD_CODE, message: TURN_HELD_MESSAGE });
+      return REPLY_ACTIONS.has(input.action) && !input.imageRetry ? { kind: "reply", text } : new TurnRefusedError({ code: TURN_HELD_CODE, message: TURN_HELD_MESSAGE });
     }
     try {
       return new TurnRefusedError(decision as TurnRefusal);
@@ -127,6 +131,7 @@ export function createTurnGate(hooks: {
         ...(input.text !== undefined && { text: input.text }),
         ...(input.burstMessageIds && { burstMessageIds: [...input.burstMessageIds] }),
         ...(input.unattended && { unattended: true as const }),
+        ...(input.imageRetry && { imageRetry: { ...input.imageRetry } }),
         reason,
         ...abandonedOf(input),
       });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { noticeTimeText } from "@ykurilov/agent-chat-react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ToolApprovalView } from "@ykurilov/agent-chat-react";
 import { Words } from "@ykurilov/rassvet";
 import type { ComponentProps, ReactNode } from "react";
@@ -228,6 +228,31 @@ describe("картинки агента", () => {
     rerender(<WithWords><RassvetGeneratedImages ordered={1} aspectRatio="1:1" stopped items={[]} /></WithWords>);
     expect(container.textContent).toContain("Создание остановлено");
     expect(screen.queryByRole("figure")).toBeNull();
+  });
+
+  it("повтор одной картинки: кнопка на её месте, идущий рисуется там же, остановленная повторяется так же", () => {
+    const onRetry = vi.fn();
+    const failed = { state: "failed" as const, key: "0", reason: "Отказ модели.", onRetry };
+    const { rerender } = skinned(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped={false} items={[failed, ready]} places={[failed, ready]} />);
+    fireEvent.click(within(screen.getAllByRole("figure")[0]!).getByRole("button"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    const loading = { state: "loading" as const, key: "0" };
+    rerender(<WithWords><RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped items={[loading]} places={[loading, { state: "stopped", key: "1", onRetry }]} /></WithWords>);
+    expect(screen.getAllByRole("img", { name: /создаётся/ })).toHaveLength(1);
+    const stopped = screen.getAllByRole("figure");
+    expect(stopped).toHaveLength(1);
+    expect(stopped[0]!.textContent).toContain("Создание остановлено");
+    fireEvent.click(within(stopped[0]!).getByRole("button"));
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
+  it("единственная картинка: строка сбоя с «Повторить»", () => {
+    const onRetry = vi.fn();
+    const failed = { state: "failed" as const, key: "0", reason: "Отказ модели.", onRetry };
+    skinned(<RassvetGeneratedImages ordered={1} aspectRatio="1:1" stopped={false} items={[failed]} places={[failed]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Повторить/ }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("подпись стоит у своей картинки, широкие идут одна под другой", () => {

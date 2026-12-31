@@ -1101,8 +1101,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react
       '@ykurilov/rassvet':
-        specifier: ^0.1.5
-        version: 0.1.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: ^0.1.6
+        version: 0.1.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react-dom:
         specifier: ~19.0.1 || ~19.1.2 || ^19.2.1
         version: 19.3.0(react@19.3.0)
@@ -3408,8 +3408,8 @@ packages:
   '@ykurilov/ds-tokens@0.2.1':
     resolution: {integrity: sha512-2WAvbrBfQZjk1a/cmALgpFwNiH0I2ITlZhX1VZMzPHJBSynMgKXI8SmtTyR85lmlPirMXvREW9+040V9nSIYPg==}
 
-  '@ykurilov/rassvet@0.1.5':
-    resolution: {integrity: sha512-Dr2zySdI3k6NqTnrKD2wSy6BVIbFF+qqsxHC8UboOs88YhCDH94vkA4wc995ZG3OtD5dSV8eM7oHNOjRIlDPwA==}
+  '@ykurilov/rassvet@0.1.6':
+    resolution: {integrity: sha512-BeI61DFWxyXZJiYgzRVtF+uegKMYyGfsnta0p7WJy0CcX1zrTusjobzcgmc8Ed6jXLMYN7mM/VfpEjbSfaGLCA==}
     engines: {node: ^22.18.0 || >=24.11.0}
     hasBin: true
     peerDependencies:
@@ -6886,7 +6886,7 @@ snapshots:
 
   '@ykurilov/ds-tokens@0.2.1': {}
 
-  '@ykurilov/rassvet@0.1.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@ykurilov/rassvet@0.1.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@babel/parser': 8.1.9
       postcss: 8.5.35

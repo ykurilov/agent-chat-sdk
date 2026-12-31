@@ -9,6 +9,7 @@ export interface HistoryMessage {
 
 /** Куда идёт запрос: история, отправка, повтор, переделка, правка, подключение к идущему ответу, стоп, список моделей, смена модели, записи сжатия, развилки, переключение ветки и ответ на подтверждение. */
 export type Endpoint =
+  | "imageRetry"
   | "history"
   | "messages"
   | "retry"
@@ -171,6 +172,8 @@ export function fakeChatServer(
     branchTo: {} as Record<string, { messages: HistoryMessage[]; forks: ForkRecord[] }>,
     running: options.running ?? false,
     detachedAnswer: false,
+    /** Ответ, который сервер ещё закрывает после «Стопа» (`stoppingAnswerId` в истории); `undefined` — поля нет. */
+    stoppingAnswerId: undefined as undefined | string,
     hang: new Set<Endpoint>(),
     gate: {} as Partial<Record<Endpoint, Promise<void>>>,
     fail: new Set<Endpoint>(),
@@ -208,6 +211,10 @@ export function fakeChatServer(
     modelAcceptsImages: undefined as undefined | boolean,
     /** В чате чужой текст (`externalContent: true` в истории): живые демонстрации не запускаются. */
     externalContent: false,
+    /** Сервер умеет повторять одну картинку (`imageRetry: true` в истории); нет — старый сервер. */
+    imageRetry: false,
+    /** Предел картинок на ответ (`imageRetryLimit` в истории). */
+    imageRetryLimit: undefined as undefined | number,
   };
   const streamOptions = (signal?: AbortSignal | null) => ({
     ...(options.heartbeatMs !== undefined && { heartbeatMs: options.heartbeatMs }),
@@ -255,6 +262,7 @@ export function fakeChatServer(
         messages: state.history,
         running: state.running,
         detachedAnswer: state.detachedAnswer,
+        ...(state.stoppingAnswerId !== undefined && { stoppingAnswerId: state.stoppingAnswerId }),
         compactions: state.compactions,
         compacting: state.compacting,
         forks: state.forks,
@@ -263,6 +271,8 @@ export function fakeChatServer(
         ...(state.backgroundTasks !== undefined && { backgroundTasks: state.backgroundTasks }),
         ...(state.modelAcceptsImages !== undefined && { modelAcceptsImages: state.modelAcceptsImages }),
         ...(state.externalContent && { externalContent: true }),
+        ...(state.imageRetry && { imageRetry: true }),
+        ...(state.imageRetryLimit !== undefined && { imageRetryLimit: state.imageRetryLimit }),
       });
     }
     if (endpoint === "watch") {
@@ -303,6 +313,7 @@ export function fakeChatServer(
       state.chatChoice = body as typeof state.chatChoice;
       return Response.json(state.chatChoice);
     }
+    if (endpoint === "imageRetry") return Response.json({ status: "started" }, { status: 202 });
     if (endpoint === "stop") return new Response(null, { status: 202 });
     if (endpoint === "steer") {
       const messageId = (body as { message?: { id?: string } } | undefined)?.message?.id;
@@ -355,6 +366,7 @@ function endpointOf(method: string, url: string): Endpoint {
   if (url.includes("/approvals/")) return "approval";
   if (url.includes("/widgets/")) return "widget";
   if (url.includes("/browser-tools/")) return "browserCall";
+  if (url.endsWith("/image-retry")) return "imageRetry";
   if (url.endsWith("/messages")) return "messages";
   if (url.endsWith("/retry")) return "retry";
   if (url.endsWith("/regenerate")) return "regenerate";

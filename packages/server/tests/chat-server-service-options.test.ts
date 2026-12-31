@@ -75,6 +75,7 @@ describe("102 createChatServer передаёт службе все её опц�
       staffOfChat: () => undefined,
       lockedToolOutputs: ["file_read"],
       abandonedBursts: sentinel("abandonedBursts"),
+      imageRetry: { toolName: "generate_images", timeoutMs: 1, placeState: () => "none", draw: async () => ({ status: "failed", reason: "", retryable: false }) },
       background: { listForChat: () => [], cancel: () => {}, answerApproval: () => {} },
       onTurnFinished: () => {},
       onModelFallback: () => {},

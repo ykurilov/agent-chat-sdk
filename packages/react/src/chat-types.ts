@@ -82,6 +82,19 @@ export interface VoiceCut {
   spokenTail: string;
 }
 
+/** Повтор одной картинки ответа: идёт или снова не вышел. Вышел — записи нет, картинка в итоге вызова. */
+export interface ImageRetryView {
+  toolCallId: string;
+  /** Номер картинки в вызове, с 1. */
+  number: number;
+  state: "running" | "failed";
+  reason?: string;
+  /** `false` — повторять бесполезно. */
+  retryable?: boolean;
+  /** У идущего: дольше этого он не идёт, мс. */
+  expiresAfterMs?: number;
+}
+
 export interface ChatMessageMetadata {
   /** Direct source of a human edit; app annotation remains server-only. */
   answerEdit?: { sourceMessageId: string; editedAt: string };
@@ -96,6 +109,8 @@ export interface ChatMessageMetadata {
   reasoningDurationsMs?: Record<string, number>;
   /** Заголовки раздумий по тому же номеру («Продумываю правила игры»): есть, если сервер включил `thoughtTitles`. */
   thoughtTitles?: Record<string, string>;
+  /** Повторы отдельных картинок этого ответа. Нет ни одного — поля нет. */
+  imageRetries?: ImageRetryView[];
   status?: AnswerStatus;
   /**
    * Ставит только экран: ответ помечен `interrupted`, потому что вкладка не дождалась сервера. Ход на сервере мог

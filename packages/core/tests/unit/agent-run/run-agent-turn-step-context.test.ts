@@ -50,6 +50,11 @@ const stateTools = (model: AgentToolsModel): ToolSet => ({
   }),
 });
 
+/** Всё, что ход оставил доделываться после своего конца, доделано: 50 оборотов цикла событий, а не пауза по часам. */
+async function lateWorkDone(): Promise<void> {
+  for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 const snapshotText = (input: StepContextInput) => `Снимок шага ${input.stepNumber}: ${JSON.stringify(input.state)}`;
 
 /** Текст последнего сообщения запроса, если это сообщение человека. */
@@ -313,6 +318,8 @@ describe("runAgentTurn: stepContext — срок и «Стоп»", () => {
     });
     expect(answer.status).toBe("stopped");
     expect(signals[0]!.aborted).toBe(true);
+    // Ход кончается, не дожидаясь подготовки шага: отставшему запросу даётся время дойти до модели.
+    await lateWorkDone();
     expect(model.doStreamCalls).toHaveLength(0);
   });
 });

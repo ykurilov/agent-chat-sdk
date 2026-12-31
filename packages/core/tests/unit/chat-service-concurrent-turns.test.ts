@@ -295,6 +295,8 @@ describe("служба чата: место освобождается на лю
     const { service, registry } = oneSlotWith(model);
     const chat = await service.createChat("anna");
     const running = await service.sendMessage("anna", chat.id, user("u1"));
+    // «Стоп» — посреди молчания модели: до запроса он бы к ней и не дошёл.
+    await vi.waitFor(() => expect(calls).toBe(1));
     await service.stop("anna", chat.id);
     await readAll(running);
     await expectSlotFreed(service, registry, chat.id);

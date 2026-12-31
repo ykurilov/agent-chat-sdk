@@ -837,7 +837,7 @@ const skin = { ...oduvanchikSkin, ToolCallRow: MyToolCallRow };
 То же у `Reasoning` (рассуждения агента).
 
 Какие данные получает каждый компонент — в типе `ChatSkin` (`packages/react/src/skin-contract.ts`) и в описаниях
-последних версий договора ([версия 44](./skin-v44.md), [43](./skin-v43.md), [42](./skin-v42.md), [41](./skin-v41.md), [40](./skin-v40.md), [28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
+последних версий договора ([версия 45](./skin-v45.md), [44](./skin-v44.md), [43](./skin-v43.md), [42](./skin-v42.md), [41](./skin-v41.md), [40](./skin-v40.md), [28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
 [contracts/compaction-and-search.md](contracts/compaction-and-search/compaction-and-search.md). Свой `Composer` получает `modelChoice`
 (меню моделей и уровни рассуждений); если он его не рисует, выбора модели в чате нет.
 Живой пример — `apps/demo/src/custom-tool-call-row.tsx` и переключатель «Свой ToolCallRow» в демо.
@@ -1351,7 +1351,7 @@ const clearNotes = tool({
 - **Виджеты** — агент спрашивает кнопками, звёздами или короткой формой, ход ждёт ответа: `agent: { widgets: { basic: true } }`. Свой виджет — `defineWidget`. [Подробно](widgets.md).
 - **Схемы** — блок ` ```mermaid ` в ответе рисуется на экране: `agent: { diagrams: true }` на сервере и `diagrams={diagramsClient}` на странице (пакет `@ykurilov/agent-chat-diagrams`). [Подробно](diagrams.md).
 - **Живые демонстрации** — блок ` ```html-demo ` в ответе запускается в изолированной рамке: ползунки, кнопки, мини-игры. `agent: { liveDemos: true }` на сервере и `liveDemos` на странице, пакетов не нужно. [Подробно](live-demos.md).
-- **Картинки** — агент делает картинки через Runware (пакет `@ykurilov/agent-chat-images`, нужны вложения). [Подробно](images.md).
+- **Картинки** — агент делает картинки через Runware (пакет `@ykurilov/agent-chat-images`, нужны вложения). Повтор одной картинки на её месте — `imageRetry: images.retry` на сервере. [Подробно](images.md).
 - **Готовые картинки** — агент показывает картинку из каталога приложения по ширине ответа с подписью, без генерации (пакет `@ykurilov/agent-chat-image-library`, договор скина версии 26, поля необязательные). С генерацией в одном чате — `images={[imagesClient, imageLibraryClient]}`. [Подробно](image-library.md).
 - **Видео** — агент присылает видео из каталога приложения карточкой с плеером YouTube или Kinescope (пакет `@ykurilov/agent-chat-videos`, договор скина версии 14, часть `AgentVideo` необязательная). [Подробно](videos.md).
 - **Песочница для админа** — страница, где админ говорит с боевым агентом и видит журнал обращений к модели и вызовов инструментов, правит любые сообщения и меняет модель и инструкцию на один чат (пакет `@ykurilov/agent-chat-sandbox`, договор скина версии 15). [Подробно](sandbox.md).
@@ -2103,6 +2103,14 @@ agent: {
 Упавшая или вернувшая `undefined` починка считается «не умею». Каждая починка — строка `[аргументы починены]` (в `logInfo`) с видом
 правки: `лишние скобки внутри ×N`, `лишние скобки в конце ×N`, `дописаны скобки ×N`, `JSON из строки`, `записи в строках`,
 `типы по схеме`, `правка приложения`.
+
+**Итог инструмента после «Стопа»**
+
+После «Стопа» ядро не ждёт инструмент: его вызов закрывается ошибкой «оборвался до результата». Инструмент, который по отмене
+`abortSignal` сам быстро отдаёт уже сделанное, объявляет это меткой: `declareResultAfterStop(tool({ … }), 3_000)` из
+`@ykurilov/agent-chat-core`. Ядро ждёт итог не дольше указанных миллисекунд (и не дольше 5 с) и сохраняет его в ответе. Не успел или
+упал — вызов закрывается как обычно. Новое сообщение в это время ждёт, экран перечитывает итог сам. Так работает
+`generate_images`. Метка действует на обычный `execute`; у `async function*` и у инструментов помощника — нет.
 
 **Пределы ожидания**
 

@@ -372,6 +372,18 @@ describe("transientRetryMiddleware", () => {
     await vi.advanceTimersByTimeAsync(100_000);
     expect(calls).toHaveLength(1);
   });
+  it("отменено до запроса — провайдер не вызывается: ни потоком, ни без потока", async () => {
+    const reason = new Error("стоп");
+    const { model, calls } = modelWith([answer]);
+    await expect(model.doStream({ prompt: [], abortSignal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(calls).toHaveLength(0);
+
+    const inner = new MockLanguageModelV4({ doGenerate: generateResult("Готово") });
+    const wrapped = wrapLanguageModel({ model: inner, middleware: createTransientRetryMiddleware() });
+    await expect(wrapped.doGenerate({ prompt: [], abortSignal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+    expect(inner.doGenerateCalls).toHaveLength(0);
+  });
+
   it("готовый экспорт transientRetryMiddleware — та же обёртка без журнала", () => {
     expect(transientRetryMiddleware.wrapStream).toBeTypeOf("function");
     expect(transientRetryMiddleware.wrapGenerate).toBeTypeOf("function");

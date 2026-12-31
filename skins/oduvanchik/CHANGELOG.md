@@ -8,6 +8,26 @@
 - Обновление приложения: обновить пакеты SDK одной версией после выпуска, пересобрать и убрать временные подмены значков. API и CSS-импорты прежние, миграций нет.
 
 
+## 0.133.0
+
+### Minor Changes
+
+- 64b5b8f: Повтор одной картинки в ответе: «Повторить» на месте несозданной или остановленной картинки рисует заново только её. Соседние картинки и текст не меняются. Включается на сервере: `imageRetry: images.retry` в `createChatHandler`. Без этой строки всё как раньше. Договор скина 45, всё новое необязательно. Рассвету нужен `@ykurilov/rassvet` от 0.1.6.
+  
+  В ошибках `generate_images` появилась пометка `повтор: false`: отказ по содержанию и картинка сверх предела за ход. Отказы Runware `invalidProviderContent` и `sensitiveContentDetected` теперь имеют вид `content`.
+  
+  `beforeTurn` и `turnNotStarted` получают поле `imageRetry`, когда повторяют одну картинку. Повтор начался — `turnNotStarted` не зовётся: квота потрачена.
+
+### Patch Changes
+
+- Updated dependencies [64b5b8f]
+- Updated dependencies [490913b]
+- Updated dependencies [b6f7914]
+- Updated dependencies [9f99e2c]
+  - @ykurilov/agent-chat-react@0.133.0
+  - @ykurilov/agent-chat-flows@0.133.0
+  - @ykurilov/agent-chat-sandbox@0.133.0
+
 ## 0.132.1
 
 ### Patch Changes

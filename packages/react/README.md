@@ -31,6 +31,8 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   `{ position, count, onPrevious?, onNext? }` рядом с готовым `branchSwitcher`, для скина, чья деталь рисует стрелки сама.
 - Договор v44 ([docs/skin-v44.md](../../docs/skin-v44.md)): `fieldLabels` — названия полей действия (`fieldNameOf`),
   `AgentNotice.approvalAction` — что просит разрешить фоновая задача, `at` у `AgentNotice` и `StaffMessage` — время события (`noticeTimeText`).
+- Договор v45 ([docs/skin-v45.md](../../docs/skin-v45.md)): повтор одной картинки — `onRetry` у несозданной и `places` (все места, вместе с остановленными) в `GeneratedImages`.
+  Есть, когда сервер подключил `imageRetry`.
 - Выбор модели: `AgentChat` сам грузит список (`GET …/models`) и передаёт скину `Composer` свойство `modelChoice`
   (меню провайдеров и моделей, уровни рассуждений). Сохраняет выбор `PUT …/:id/model`. Отдельно — хук `useModelChoice`.
 - `voice` — голосовой ввод из `@ykurilov/agent-chat-voice`; без него кнопки микрофона нет. Скину `Composer` уходит `voice`

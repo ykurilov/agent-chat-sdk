@@ -2,7 +2,7 @@ import type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import type { AgentChatMessage } from "@ykurilov/agent-chat-core";
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { catalogWithModel, createGate, usage } from "./support/mock-catalog";
 import { parseSse } from "./support/sse";
 import { createTestChat, message, seedUnfinishedAnswer } from "./support/test-chat";
@@ -48,7 +48,10 @@ function scriptedModel(steps: Step[]): MockLanguageModelV4 {
   });
 }
 
-const setup = (steps: Step[]) => createTestChat({ catalog: catalogWithModel(scriptedModel(steps)) });
+const setup = (steps: Step[]) => {
+  const model = scriptedModel(steps);
+  return { ...createTestChat({ catalog: catalogWithModel(model) }), model };
+};
 
 const textOf = (message: AgentChatMessage | undefined) =>
   (message?.parts ?? []).map((part) => (part.type === "text" ? part.text : "")).join("");
@@ -89,9 +92,11 @@ describe("обработчик чата: «повторить»", () => {
 
   it("после «стоп» — повтор разрешён", async () => {
     const gate = createGate();
-    const { call, createChat, history } = setup([{ held: "Нач", gate: gate.wait }, { text: "Заново" }]);
+    const { call, createChat, history, model } = setup([{ held: "Нач", gate: gate.wait }, { text: "Заново" }]);
     const chatId = await createChat();
     const sending = await call("POST", `/${chatId}/messages`, { body: message("u1", "Привет") });
+    // «Стоп» — посреди начатого ответа: до запроса он бы к модели и не дошёл.
+    await vi.waitFor(() => expect(model.doStreamCalls).toHaveLength(1));
     expect((await call("POST", `/${chatId}/stop`)).status).toBe(202);
     await sending.text();
     gate.open();

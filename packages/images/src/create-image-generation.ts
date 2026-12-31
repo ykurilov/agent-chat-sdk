@@ -2,13 +2,14 @@ import { tool } from "ai";
 import type { ToolSet } from "ai";
 import { z } from "zod";
 import type { AttachmentStorage } from "@ykurilov/agent-chat-attachments";
-import { SpendingLimitReachedError, declareToolTimeout } from "@ykurilov/agent-chat-core";
-import type { ChatStorage, SpendingLimits } from "@ykurilov/agent-chat-core";
+import { SpendingLimitReachedError, declareResultAfterStop, declareToolTimeout } from "@ykurilov/agent-chat-core";
+import type { ChatStorage, ImageRetry, ImageRetryCall, SpendingLimits } from "@ykurilov/agent-chat-core";
 import { aspectRatios } from "./image-catalog";
 import type { AspectRatio, ImageCatalog, ImageQuality, ImageSize } from "./image-catalog";
+import { imageCallPlaces, MAX_PROMPT_LENGTH, MIN_PROMPT_LENGTH } from "./image-call-places";
 import { ImageGenerationError } from "./image-generation-error";
-import { createImageJobs } from "./image-jobs";
-import type { ImageJobInput, ImageJobOutcome, LateImage, ReceivedImageFile } from "./image-jobs";
+import { createImageJobs, RECORD_AFTER_STOP_MS, SAVE_AFTER_STOP_MS } from "./image-jobs";
+import type { DeliveredImage, ImageJobInput, ImageJobOutcome, LateImage, ReceivedImageFile } from "./image-jobs";
 import { createImageQueue } from "./image-queue/create-image-queue";
 import type { GeneratedImage, ImageDeliveryContext, ImageJob, ImageQueue } from "./image-queue/create-image-queue";
 import type { ImageJobStore } from "./image-queue/image-job-store";
@@ -23,6 +24,8 @@ import type { SaveImageToChatInput } from "./save-images";
 const DEFAULT_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const DEFAULT_REQUEST_TIMEOUT_MS = 150_000;
 const DEFAULT_LATE_RESULT_WINDOW_MS = 10 * 60 * 1000;
+/** Запас ядру сверх досохранения и записи расхода: итог вызова приходит раньше срока. */
+const AFTER_STOP_MARGIN_MS = 1_000;
 
 /**
  * Срок вызова `generate_images` при сроке генерации по умолчанию: генерация до 150 с и скачивание до 60 с. Инструмент
@@ -140,6 +143,11 @@ export interface ImageGenerationModel {
 export interface ImageGeneration {
   /** `{ generate_images }` для `agent.tools`; без `ownerId` и `chatId` — пустой набор. */
   tools(model: ImageGenerationModel): ToolSet;
+  /**
+   * Повтор одной несозданной или остановленной картинки: передайте его в `imageRetry` сервера. Лимиты и запись расхода —
+   * как у вызова инструмента. В фоновом режиме и со своим приёмником (`deliver`) его нет: картинки там не в ответе чата.
+   */
+  retry?: ImageRetry;
   /** Фоновый режим: подобрать незаконченные задачи. Зовётся само при создании; в режиме `wait` ничего не делает. */
   start(): Promise<void>;
   /** Фоновый режим: остановить опрос и таймеры перед закрытием хранилища; задачи продолжатся следующим `start`. */
@@ -176,7 +184,11 @@ interface FailedImage {
   причина: string;
   /** Картинка ещё готовится у провайдера: повтор того же вызова получит её без новой оплаты. */
   готовится?: true;
+  /** Повторять бесполезно: отказ по содержанию описания или предел картинок за ход. */
+  повтор?: false;
 }
+
+const byNumber = <T extends { номер: number }>(items: readonly T[]) => [...items].sort((a, b) => a.номер - b.номер);
 
 /** Основа описания не зависит от человека и времени: от этого зависит кэш модели. */
 const baseDescription =
@@ -192,7 +204,7 @@ const queuedMessage = "Картинки готовятся в фоне и поя
 /** Только если есть провайдер с очередью: иначе «готовится» не бывает. */
 const repeatHint = " Если у картинки в ошибках «готовится», повтори вызов с теми же параметрами позже: готовая придёт без новой оплаты.";
 
-const promptSchema = z.string().min(2).max(2000).describe("Описание картинки, от 2 до 2000 знаков.");
+const promptSchema = z.string().min(MIN_PROMPT_LENGTH).max(MAX_PROMPT_LENGTH).describe("Описание картинки, от 2 до 2000 знаков.");
 const countSchema = z.number().int().min(1).max(8).default(1).describe("Сколько вариантов создать, от 1 до 8.");
 const aspectRatioSchema = z.enum(aspectRatios as [AspectRatio, ...AspectRatio[]]).default("1:1").describe("Пропорции картинки.");
 
@@ -369,7 +381,7 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
     const overLimit: FailedImage[] = [];
     for (let number = 1; number <= count; number++) {
       if (turns.take(caller.turnKey)) allowed.push(number);
-      else overLimit.push({ номер: number, причина: `не больше ${options.maxImagesPerTurn} картинок за ход` });
+      else overLimit.push({ номер: number, причина: `не больше ${options.maxImagesPerTurn} картинок за ход`, повтор: false });
     }
     return { allowed, overLimit };
   }
@@ -401,6 +413,16 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
     }
   }
 
+  const stillDrawing = `Картинка не успела за ${Math.round(requestTimeoutMs / 1000)} с и ещё готовится`;
+
+  const savedImage = (number: number, image: DeliveredImage): SavedImage => ({
+    номер: number,
+    ...(image.id !== undefined && { id: image.id }),
+    ширина: image.width,
+    высота: image.height,
+    ...(image.result !== undefined && { результат: image.result }),
+  });
+
   async function runTasks(
     input: GenerateImagesInput,
     setup: ImageSetup,
@@ -413,21 +435,11 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
     const { ownerId, chatId } = caller;
     const saved: SavedImage[] = [];
     const failed: FailedImage[] = [...overLimit];
-    const pendingReason =
-      `Картинка не успела за ${Math.round(requestTimeoutMs / 1000)} с и ещё готовится: ` + "повтори вызов с теми же параметрами позже — готовая придёт без новой оплаты";
+    const pendingReason = `${stillDrawing}: повтори вызов с теми же параметрами позже — готовая придёт без новой оплаты`;
 
     const collect = (number: number, outcome: ImageJobOutcome) => {
-      if (outcome.status === "saved") {
-        const { image } = outcome;
-        saved.push({
-          номер: number,
-          ...(image.id !== undefined && { id: image.id }),
-          ширина: image.width,
-          высота: image.height,
-          ...(image.result !== undefined && { результат: image.result }),
-        });
-      }
-      else if (outcome.status === "failed") failed.push({ номер: number, причина: outcome.reason });
+      if (outcome.status === "saved") saved.push(savedImage(number, outcome.image));
+      else if (outcome.status === "failed") failed.push({ номер: number, причина: outcome.reason, ...(outcome.kind === "content" && { повтор: false }) });
       else if (outcome.status === "pending") failed.push({ номер: number, причина: pendingReason, готовится: true });
     };
     await Promise.all(
@@ -440,7 +452,6 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
         collect(number, await outcome);
       }),
     );
-    const byNumber = <T extends { номер: number }>(items: T[]) => [...items].sort((a, b) => a.номер - b.номер);
     return {
       создано: saved.length,
       заказано: input.count,
@@ -554,7 +565,6 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
         else queuedJobs.push({ номер: number, id: placed.id, ...(await queuedFields(placed)) });
       }),
     );
-    const byNumber = <T extends { номер: number }>(items: T[]) => [...items].sort((a, b) => a.номер - b.номер);
     return {
       заказано: input.count,
       принято: queuedJobs.length,
@@ -591,17 +601,65 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
   // Генерация и скачивание: ядро не обрывает вызов раньше, и модель не заказывает (и не оплачивает) картинки заново.
   const toolTimeoutMs = requestTimeoutMs + DOWNLOAD_TIMEOUT_MS;
   const generateImagesTool = (caller: Caller) =>
-    declareToolTimeout(
-      tool({
-        description,
-        inputSchema: inputSchema as z.ZodType<GenerateImagesInput>,
-        execute: (input: GenerateImagesInput, { abortSignal }): Promise<Record<string, unknown>> =>
-          queue ? orderImages(queue, input, caller, abortSignal) : generateImages(input, caller, abortSignal),
-      }),
-      toolTimeoutMs,
+    // После «Стопа» вызов сам отдаёт готовое: оплаченные картинки остаются в ответе.
+    declareResultAfterStop(
+      declareToolTimeout(
+        tool({
+          description,
+          inputSchema: inputSchema as z.ZodType<GenerateImagesInput>,
+          execute: (input: GenerateImagesInput, { abortSignal }): Promise<Record<string, unknown>> =>
+            queue ? orderImages(queue, input, caller, abortSignal) : generateImages(input, caller, abortSignal),
+        }),
+        toolTimeoutMs,
+      ),
+      SAVE_AFTER_STOP_MS + RECORD_AFTER_STOP_MS + AFTER_STOP_MARGIN_MS,
     );
 
+  const retry: ImageRetry = {
+    toolName: "generate_images",
+    timeoutMs: toolTimeoutMs,
+    ...(options.maxImagesPerTurn !== undefined && { maxImagesPerAnswer: options.maxImagesPerTurn }),
+
+    placeState(call, number, answerCalls = [call]) {
+      const limit = options.maxImagesPerTurn === undefined ? undefined : { maxImages: options.maxImagesPerTurn, calls: answerCalls };
+      const place = imageCallPlaces(call, limit)?.places.find((candidate) => candidate.number === number);
+      if (!place) return "none";
+      if (place.state === "ready") return "ready";
+      // Назначение могли убрать из настройки: такой вход заново не нарисовать.
+      return place.canRetry && inputSchema.safeParse(call.input).success ? "retryable" : "final";
+    },
+
+    async draw({ ownerId, chatId, call, number, abortSignal }) {
+      const input = (inputSchema as z.ZodType<GenerateImagesInput>).parse(call.input);
+      const setup = setups.byPurpose.get(setups.hasPurposes ? (input.purpose ?? "") : "")!;
+      const booked = await reserve(ownerId, chatId, 1, setup.priceUsd);
+      if ("refusal" in booked) return { status: "failed", reason: booked.refusal, retryable: true };
+      let outcome: ImageJobOutcome;
+      try {
+        abortSignal.throwIfAborted();
+        const drawing = jobs.obtain({ ownerId, chatId, number, prompt: input.prompt, aspectRatio: input.aspectRatio, setup }, abortSignal);
+        booked.reservation.openTasks--;
+        outcome = await drawing;
+      } finally {
+        reservations.delete(booked.reservation);
+      }
+      switch (outcome.status) {
+        case "saved": {
+          const image = savedImage(number, outcome.image);
+          return { status: "ready", place: (current) => withImageInPlace(current, image) };
+        }
+        case "failed":
+          return { status: "failed", reason: outcome.reason, retryable: outcome.kind !== "content" };
+        case "pending":
+          return { status: "failed", reason: `${stillDrawing}: повторите позже — готовая придёт без новой оплаты`, retryable: true };
+        case "stopped":
+          throw abortSignal.reason ?? new DOMException("stopped", "AbortError");
+      }
+    },
+  };
+
   return {
+    ...(!background && !deliver && { retry }),
     tools(model): ToolSet {
       if (!model.ownerId || !model.chatId) return {};
       const caller: Caller = {
@@ -614,5 +672,23 @@ export function createImageGeneration(options: CreateImageGenerationOptions): Im
     },
     start: () => queue?.start() ?? Promise.resolve(),
     stop: () => queue?.stop() ?? Promise.resolve(),
+  };
+}
+
+/** Итог вызова с картинкой, нарисованной повтором: соседние места и порядок полей прежние. */
+function withImageInPlace(call: ImageRetryCall, image: SavedImage): Record<string, unknown> {
+  const { ordered, places } = imageCallPlaces(call)!;
+  const output = (call.state === "output-available" ? call.output : {}) as { картинки?: SavedImage[]; ошибки?: FailedImage[]; отказ?: string };
+  const others = <T extends { номер: number }>(items: readonly T[] | undefined) => (items ?? []).filter((item) => item.номер !== image.номер);
+  const images = byNumber([...others(output.картинки), image]);
+  // Отказ был один на весь вызов: остальные места остаются с той же причиной.
+  const refused = output.отказ === undefined ? output.ошибки : places.map((place) => ({ номер: place.number, причина: output.отказ! }));
+  const failures = byNumber(others(refused));
+  return {
+    создано: images.length,
+    заказано: ordered,
+    картинки: images,
+    ...(failures.length > 0 && { ошибки: failures }),
+    ...(places.some((place) => place.state === "stopped" && place.number !== image.номер) && { остановлено: true }),
   };
 }

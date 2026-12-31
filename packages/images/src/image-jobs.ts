@@ -1,5 +1,6 @@
 import { downloadGeneratedImage } from "./download-image";
 import type { AspectRatio, ImageGenerationRequest, ImageGenerationResult } from "./image-catalog";
+import type { ImageFailureKind } from "./image-failure";
 import { ImageGenerationError } from "./image-generation-error";
 import type { ImageSetup, ImageStep } from "./image-setup";
 import { waitForImageTask } from "./image-task-polling";
@@ -7,6 +8,12 @@ import { postprocessImage } from "./postprocess-image";
 
 /** Пауза или готовая картинка без вызова, который её ждёт, хранится столько: повтор найдёт её, потом память чистится. */
 const FORGET_AFTER_MS = 60 * 60 * 1000;
+
+/** «Стоп» застал картинку оплаченной и пришедшей: столько ждём, пока она скачается и сохранится. */
+export const SAVE_AFTER_STOP_MS = 2_000;
+
+/** Столько вызов после «Стопа» ждёт записи расхода; медленная база дописывает его уже без вызова. */
+export const RECORD_AFTER_STOP_MS = 500;
 
 /** Одна картинка одного вызова: кто, где, что и по какой настройке. */
 export interface ImageJobInput {
@@ -48,7 +55,7 @@ export interface LateImage {
 /** Чем кончилось ожидание одной картинки для вызова. */
 export type ImageJobOutcome =
   | { status: "saved"; image: DeliveredImage }
-  | { status: "failed"; reason: string }
+  | { status: "failed"; reason: string; kind?: ImageFailureKind }
   /** Срок вызова вышел, задача ещё у провайдера: повтор того же вызова найдёт её. */
   | { status: "pending" }
   | { status: "stopped" };
@@ -88,7 +95,7 @@ interface StepState {
   results?: ImageGenerationResult[];
 }
 
-type Settled = { status: "saved"; image: DeliveredImage } | { status: "failed"; reason: string } | { status: "paused" };
+type Settled = { status: "saved"; image: DeliveredImage } | { status: "failed"; reason: string; kind?: ImageFailureKind } | { status: "paused" };
 
 interface ImageJob {
   /** Ключ повтора; есть только у задач с очередью — синхронную задачу проверить потом нечем. */
@@ -118,6 +125,12 @@ function whenStopped(signal: AbortSignal | undefined): Promise<typeof STOPPED> {
     if (!signal) return;
     if (signal.aborted) resolve(STOPPED);
     else signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
+  });
+}
+
+function afterStop(ms: number): Promise<typeof STOPPED> {
+  return new Promise((resolve) => {
+    (setTimeout(() => resolve(STOPPED), ms) as { unref?: () => void }).unref?.();
   });
 }
 
@@ -225,7 +238,7 @@ export function createImageJobs(options: ImageJobsOptions) {
     }
     if (outcome.status === "failed") {
       await charge(job, state, outcome.costUsd ?? step.priceUsd);
-      throw new ImageGenerationError(outcome.reason, { refusedBeforeWork: false });
+      throw new ImageGenerationError(outcome.reason, { refusedBeforeWork: false, kind: outcome.failureKind, providerCode: outcome.providerCode });
     }
     throw EXPIRED;
   }
@@ -282,7 +295,7 @@ export function createImageJobs(options: ImageJobsOptions) {
         reason = "Провайдер не смог создать картинку";
       }
       await chargeOpen(job);
-      finish(job, { status: "failed", reason });
+      finish(job, { status: "failed", reason, ...(error instanceof ImageGenerationError && { kind: error.kind }) });
     }
   }
 
@@ -354,7 +367,7 @@ export function createImageJobs(options: ImageJobsOptions) {
     return { promise, cancel: () => clearTimeout(timer) };
   }
 
-  /** Вызов ждёт картинку: готова, провал, «Стоп» или срок вызова. Последний ушедший без картинки останавливает опрос сам. */
+  /** Вызов ждёт картинку: готова, провал, «Стоп» (пришедшая коротко досохраняется) или срок вызова. Последний ушедший без картинки останавливает опрос сам. */
   async function attend(job: ImageJob, abortSignal: AbortSignal | undefined): Promise<ImageJobOutcome> {
     job.waiters++;
     const stopped = whenStopped(abortSignal);
@@ -362,9 +375,11 @@ export function createImageJobs(options: ImageJobsOptions) {
     let outcome = await Promise.race([job.settled, stopped, timer.promise]);
     if (outcome === DEADLINE && job.saving) outcome = await Promise.race([job.settled, stopped]);
     timer.cancel();
+    if (outcome === STOPPED && job.saving) outcome = await Promise.race([job.settled, afterStop(SAVE_AFTER_STOP_MS)]);
     job.waiters--;
     if (outcome === STOPPED) {
-      if (job.waiters === 0) await pause(job);
+      // Запись расхода не держит вызов: иначе вместе с ним пропали бы уже сохранённые картинки.
+      if (job.waiters === 0) await Promise.race([pause(job), afterStop(RECORD_AFTER_STOP_MS)]);
       return { status: "stopped" };
     }
     if (outcome === DEADLINE) {

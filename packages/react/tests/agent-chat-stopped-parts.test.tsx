@@ -132,6 +132,58 @@ describe("AgentChat: вызов, остановленный до запуска 
     });
   }
 
+  it("«Стоп», а сервер сохранил готовые картинки: они появляются без перезагрузки страницы", async () => {
+    const server = fakeChatServer();
+    server.state.watch = true;
+    const client: ImagesClient = {
+      ...images,
+      describe: (view) => (view.part.state === "output-available" ? { ordered: 8, aspectRatio: "1:1", items: [{ state: "loading", key: "готовая" }], stopped: true } : images.describe(view)),
+    };
+    renderAgentChat(server, { skin: imagesSkin, images: client });
+    const stream = await sendQuestion(server, "Нарисуй восемь картинок");
+    stream.push({ type: "start", messageId: "a1", messageMetadata: { modelId: "m", providerId: "p" } });
+    stream.push({ type: "start-step" });
+    stream.push({ type: "tool-input-available", toolCallId: "g1", toolName: "generate_images", input });
+    await waitFor(() => expect(pictures()?.dataset).toMatchObject({ items: "8", stopped: "false" }));
+    server.state.history = stoppedCall("stopped", { type: "tool-generate_images", state: "output-available", output: { остановлено: true } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Остановить" }));
+    await waitFor(() => expect(pictures()?.dataset).toMatchObject({ items: "1", stopped: "true" }));
+  });
+
+  for (const watch of [false, true]) {
+    it(`сервер досохраняет картинки после «Стопа» (события ${watch ? "есть" : "нет"}): ответ не оживает, готовые появляются сами`, async () => {
+      const server = fakeChatServer({ resumable: true });
+      server.state.watch = watch;
+      const client: ImagesClient = {
+        ...images,
+        describe: (view) => (view.part.state === "output-available" ? { ordered: 8, aspectRatio: "1:1", items: [{ state: "loading", key: "готовая" }], stopped: true } : images.describe(view)),
+      };
+      renderAgentChat(server, { skin: imagesSkin, images: client });
+      const stream = await sendQuestion(server, "Нарисуй восемь картинок");
+      stream.push({ type: "start", messageId: "a1", messageMetadata: { modelId: "m", providerId: "p" } });
+      stream.push({ type: "start-step" });
+      stream.push({ type: "tool-input-available", toolCallId: "g1", toolName: "generate_images", input });
+      await waitFor(() => expect(pictures()?.dataset).toMatchObject({ items: "8", stopped: "false" }));
+
+      // Пока сервер досохраняет, история — без ответа и с признаком «закрывается».
+      Object.assign(server.state, { history: [question], running: true, stoppingAnswerId: "a1" });
+      fireEvent.click(screen.getByRole("button", { name: "Остановить" }));
+      const status = () => document.querySelector('[data-kind="agent"]')?.getAttribute("data-status");
+      await waitFor(() => expect(status()).toBe("stopped"));
+      const reads = server.requestsTo("history").length;
+      await waitFor(() => expect(server.requestsTo("history").length).toBeGreaterThan(reads));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(status()).toBe("stopped");
+      expect(screen.queryByRole("button", { name: "Остановить" })).toBeNull();
+      expect(server.requestsTo("stream")).toHaveLength(0);
+
+      Object.assign(server.state, { history: stoppedCall("stopped", { type: "tool-generate_images", state: "output-available", output: { остановлено: true } }), running: false, stoppingAnswerId: undefined });
+      await waitFor(() => expect(pictures()?.dataset).toMatchObject({ items: "1", stopped: "true" }), { timeout: 3000 });
+      expect(server.requestsTo("stream")).toHaveLength(0);
+    });
+  }
+
   it("ответ остановлен другой вкладкой: запущенный вызов без результата тоже закрыт", async () => {
     renderAgentChat(fakeChatServer({ history: stoppedCall("stopped", { type: "tool-generate_images", state: "input-available" }) }), { skin: imagesSkin, images });
     await waitFor(() => expect(pictures()?.dataset).toMatchObject({ items: "0", stopped: "true" }));

@@ -143,3 +143,26 @@ describe("картинка из библиотеки в Тандеме: по ш�
     expect(screen.getByText("Маяк").tagName).toBe("FIGCAPTION");
   });
 });
+
+describe("повтор одной картинки (договор 45)", () => {
+  const failed = (onRetry?: () => void) => ({ state: "failed" as const, key: "g1:2", reason: "Провайдер недоступен", ...(onRetry && { onRetry }) });
+
+  it("кнопка «Повторить» — на плитке, где повтор есть; у бесполезного — нет", () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(<TandemGeneratedImages {...view([ready(1), failed(onRetry)])} />);
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    rerender(<TandemGeneratedImages {...view([ready(1), failed()])} />);
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  });
+
+  it("остановленные места стоят плитками с повтором; общей надписи под сеткой нет", () => {
+    const onRetry = vi.fn();
+    const items = [ready(1)];
+    const { container } = render(<TandemGeneratedImages {...view(items, { ordered: 2, stopped: true, places: [...items, { state: "stopped", key: "g1:2", onRetry }] })} />);
+    expect([...container.querySelectorAll<HTMLElement>("[data-tile]")].map((tile) => tile.dataset.tile)).toEqual(["ready", "stopped"]);
+    expect(screen.getAllByText("Создание остановлено")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});

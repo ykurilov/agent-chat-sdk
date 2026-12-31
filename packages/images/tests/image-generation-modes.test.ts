@@ -105,7 +105,7 @@ describe("generate_images: предел картинок за ход", () => {
 
     const first = await generate(images.tools(turn), { prompt: "Яблоко", count: 3 });
     expect(first.создано).toBe(2);
-    expect(first.ошибки).toEqual([{ номер: 3, причина: expect.stringContaining("2") }]);
+    expect(first.ошибки).toEqual([{ номер: 3, причина: expect.stringContaining("2"), повтор: false }]);
     // Повтор хода (другая попытка, запасной провайдер) — новый набор tools() с тем же turnId.
     const retry = await generate(images.tools(turn), { prompt: "Груша" });
     expect(retry.создано).toBe(0);

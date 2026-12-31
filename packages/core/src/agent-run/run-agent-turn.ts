@@ -3,7 +3,7 @@ import { withAnswerReasoning } from "../conversation/answer-reasoning";
 import { stepCountIs, streamText } from "ai";
 import type { ModelMessage, StopCondition, ToolSet, UIMessageChunk } from "ai";
 import type { MessageAttachments } from "../attachments/message-attachments";
-import { closeHangingToolCalls } from "../conversation/hanging-tool-calls";
+import { closeHangingToolCalls, unfinishedCallIds } from "../conversation/hanging-tool-calls";
 import { answerStepsFrame, splitAnswerSteps } from "../compaction/answer-steps";
 import { emptyTokenUsage } from "../conversation/token-usage";
 import { newStoredMessage } from "../conversation/types";
@@ -85,6 +85,8 @@ import type { ModelFallbackEvent, ModelFallbackMark, ModelFallbackReason, ModelF
 import type { NextAttempt, ProviderFallbackSetting } from "./next-attempt";
 import { createRepairToolCall, describeToolInputRepair } from "./repair-tool-call";
 import type { RepairToolInput } from "./repair-tool-call";
+import { createResultsAfterStop } from "./result-after-stop";
+import type { ResultsAfterStop } from "./result-after-stop";
 import { createToolQueue, withSequentialTools } from "./sequential-tools";
 import type { ResolvedSequentialTools, ToolQueue } from "./sequential-tools";
 import { trackToolErrors } from "./tool-errors";
@@ -676,6 +678,8 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     });
     // Очередь серверных инструментов «по одному» — на чат или хотя бы на весь ход: попытки хода её делят.
     const toolQueue = input.toolQueue ?? createToolQueue();
+    // Итоги инструментов, которые после «Стопа» сами быстро отдают сделанное.
+    const resultsAfterStop = createResultsAfterStop();
     // Инструмент попросил закончить ход (`endTurn`): просьба живёт на весь ход — новая попытка сразу её исполняет.
     const endTurns = createEndTurnRequests(() => saver.snapshot());
     // Чем кончился последний шаг: «length» — ответ оборван пределом длины (FR-054).
@@ -942,6 +946,7 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
             frozenContext: frozen.data,
             ...(viewer && { viewer }),
             toolQueue,
+            resultsAfterStop,
             endTurns,
             browser,
             dataChanges,
@@ -1245,6 +1250,12 @@ async function runTurn(turnInput: AgentTurnInput, emitRaw: (chunk: UIMessageChun
     // «Стоп», сбой и срок хода обрывают поток модели без `reasoning-end` и `text-end`: недописанное закрывается здесь,
     // как при переходе к запасной модели. Клиент и запись видят законченные части, время рассуждения — до этого мига.
     for (const chunk of openParts.closingChunks()) emitNow(chunk);
+    // «Стоп» оборвал поток модели, а инструмент с меткой отдаёт сделанное сам: его итог встаёт на место вызова. Остальные
+    // вызовы закроет `closeHangingToolCalls`. Чужой ход (перехват, потеря аренды) ничего не ждёт: ответ уже не его.
+    if (input.abortSignal.aborted && !takeover.signal.aborted && !input.leaseSignal?.aborted) {
+      const unfinished = unfinishedCallIds(await saver.snapshot());
+      for (const { toolCallId, output } of await resultsAfterStop.collect(unfinished)) emitNow({ type: "tool-output-available", toolCallId, output });
+    }
     // История не прочиталась: поток всё равно открывается куском start с id ответа.
     if (!started) emit({ type: "start", messageId, messageMetadata: { modelId: input.modelId, providerId: input.providerId, ...(input.reasoning !== undefined && { reasoningLevel: input.reasoning }) } });
     // В шаге ждёт один виджет: лишние ждущие вызовы закрываются ошибкой — клиент и запись видят одно и то же (FR-003).
@@ -1578,6 +1589,7 @@ async function runAnswerAttempt(
     /** Права человека на ход (`agent.viewer`): посчитаны один раз до попыток. */
     viewer?: AgentViewer;
     toolQueue: ToolQueue;
+    resultsAfterStop: ResultsAfterStop;
     endTurns: EndTurnRequests;
     browser: ReturnType<typeof createTurnBrowserTools> | undefined;
     dataChanges: ReturnType<typeof createDataChangeNotifier>;
@@ -1690,6 +1702,7 @@ async function openAttempt(
     /** Права человека на ход (`agent.viewer`): посчитаны один раз до попыток. */
     viewer?: AgentViewer;
     toolQueue: ToolQueue;
+    resultsAfterStop: ResultsAfterStop;
     endTurns: EndTurnRequests;
     browser: ReturnType<typeof createTurnBrowserTools> | undefined;
     dataChanges: ReturnType<typeof createDataChangeNotifier>;
@@ -1764,7 +1777,7 @@ async function openAttempt(
         logError,
       })
     : toolErrors.tools;
-  const approval = prepareToolApproval(await withFieldLabels(observedTools), input.alwaysAllowedTools ?? new Set());
+  const approval = prepareToolApproval(await withFieldLabels(attempt.resultsAfterStop.watch(observedTools)), input.alwaysAllowedTools ?? new Set());
   const {
     tools: _toolsSource,
     helpers: _helpers,

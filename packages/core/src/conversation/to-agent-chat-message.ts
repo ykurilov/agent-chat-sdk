@@ -1,5 +1,6 @@
 import { answerEditOf, withoutAnswerEdit } from "./answer-edit-record";
 import { answerReasoningOf, withoutAnswerReasoning } from "./answer-reasoning";
+import { imageRetryViewsOf, withoutImageRetries } from "../image-retry/image-retry";
 import { thoughtTitlesOfParts } from "../thought-titles/thought-title-parts";
 import type { AgentChatMessage, StoredMessage, TokenUsage } from "./types";
 
@@ -12,16 +13,18 @@ export function toAgentChatMessage(message: StoredMessage): AgentChatMessage {
   const answerEdit = answerEditOf(message.parts);
   const reasoningLevel = answerReasoningOf(message.parts);
   const thoughtTitles = thoughtTitlesOfParts(message.parts);
+  const imageRetries = imageRetryViewsOf(message.parts);
   return {
     id: message.id,
     role: "assistant",
-    parts: withoutAnswerEdit(withoutAnswerReasoning(message.parts)),
+    parts: withoutImageRetries(withoutAnswerEdit(withoutAnswerReasoning(message.parts))),
     metadata: {
       status: message.status,
       ...(answerEdit && { answerEdit: { sourceMessageId: answerEdit.sourceMessageId, editedAt: answerEdit.editedAt } }),
       ...(reasoningLevel !== undefined && { reasoningLevel }),
       reasoningDurationsMs: message.reasoningDurationsMs,
       ...(Object.keys(thoughtTitles).length > 0 && { thoughtTitles }),
+      ...(imageRetries.length > 0 && { imageRetries }),
       ...(message.modelId && { modelId: message.modelId }),
       ...(message.providerId && { providerId: message.providerId }),
       ...(message.usage && { usage: usage as TokenUsage }),

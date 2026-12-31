@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { lastAnswer, send, signIn } from "./support/chat";
+import { chatIdOf, lastAnswer, send, signIn } from "./support/chat";
 
 /*
  * Фича 024: агент задаёт вопрос виджетом, человек отвечает нажатием, ответ идёт в тот же ход.
@@ -110,4 +110,53 @@ test("«спроси дважды»: виден один вопрос, втор�
   await option(page, "Базовый").click();
   await expect(lastAnswer(page)).toContainText("Спросил один вопрос, выбран тариф «Базовый».");
   await expect(page.getByRole("radiogroup")).toHaveCount(1);
+});
+
+test("чат перечитывает историю, пока ответ на виджет идёт на сервер: продолжение подключается один раз, вопрос не пропадает", async ({ page }) => {
+  await signIn(page);
+  const chat = `/api/chat/${chatIdOf(page)}`;
+  // Медленная связь: чтение истории после вопроса дойдёт до сервера только вместе с ответом на виджет.
+  let answered!: () => void;
+  let reread!: () => void;
+  const answerAccepted = new Promise<void>((resolve) => { answered = resolve; });
+  const historyDelivered = new Promise<void>((resolve) => { reread = resolve; });
+  let rereads = 0;
+  let subscriptions = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === `${chat}/stream`) subscriptions += 1;
+  });
+  await page.route((url) => url.pathname === chat, async (route) => {
+    if (++rereads > 1) return route.continue();
+    await answerAccepted;
+    await route.continue();
+    await (await route.request().response())?.finished();
+    reread();
+  });
+  await page.route((url) => url.pathname.startsWith(`${chat}/widgets/`), async (route) => {
+    const response = await route.fetch();
+    answered();
+    await historyDelivered;
+    // Лента успевает показать перечитанную историю раньше, чем узнаёт, что ответ принят.
+    await page.evaluate(() => new Promise((shown) => setTimeout(shown, 100)));
+    await route.fulfill({ response });
+  });
+
+  await send(page, "Спроси тариф");
+  await expect(tariffGroup(page)).toBeVisible();
+  await expect.poll(() => rereads).toBe(1);
+  subscriptions = 0;
+  const vanished = await page.evaluateHandle(() => {
+    const seen = { question: false };
+    new MutationObserver(() => {
+      if (!document.querySelector("[role=radiogroup]")) seen.question = true;
+    }).observe(document.body, { subtree: true, childList: true });
+    return seen;
+  });
+  await option(page, "Про").click();
+  await expect(lastAnswer(page)).toHaveAttribute("data-status", "complete");
+  await expect(lastAnswer(page)).toContainText("Выбран тариф «Про».");
+  expect.soft((await lastAnswer(page).innerText()).split("Выбран тариф «Про».")).toHaveLength(2);
+  await expect.soft(tariffGroup(page)).toHaveCount(1);
+  expect.soft(await vanished.jsonValue(), "вопрос пропадал с экрана, пока шёл ответ").toEqual({ question: false });
+  expect(subscriptions).toBe(1);
 });

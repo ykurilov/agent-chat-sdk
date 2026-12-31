@@ -10,14 +10,17 @@ function ratioOf(aspectRatio: string): number {
 }
 
 /** Картинки агента: деталь `ReplyPictures` пакета рисует место, рисование, готовую, подпись, сбой и остановку. */
-export function RassvetGeneratedImages({ ordered, aspectRatio, items, stopped, wide }: GeneratedImagesView) {
+export function RassvetGeneratedImages({ ordered, aspectRatio, items, places, stopped, wide }: GeneratedImagesView) {
   const labels = useChatLabels();
   const ratio = ratioOf(aspectRatio);
   const pictureName = labels.composerSettings.image;
   const interrupted = { name: pictureName, ratio, undone: { how: "stopped" as const } };
-  const pictures = items.map((item) => {
-    if (item.state === "failed") return { name: pictureName, ratio, undone: { how: "failed" as const, ...(item.reason && { why: item.reason }) } };
-    if (item.state === "loading") return stopped ? interrupted : { name: labels.images.loading, ratio };
+  const pictures = (places ?? items).map((item) => {
+    const retry = "onRetry" in item && item.onRetry && { onRetry: item.onRetry };
+    if (item.state === "stopped") return { name: pictureName, ratio, undone: { how: "stopped" as const, ...retry } };
+    if (item.state === "failed") return { name: pictureName, ratio, undone: { how: "failed" as const, ...(item.reason && { why: item.reason }), ...retry } };
+    // Рядом с остановленной может заново рисоваться другая: `places` различает их сам.
+    if (item.state === "loading") return stopped && !places ? interrupted : { name: labels.images.loading, ratio };
     return {
       name: `${labels.images.open}: ${item.alt}`,
       src: item.src,
@@ -26,8 +29,8 @@ export function RassvetGeneratedImages({ ordered, aspectRatio, items, stopped, w
       ...(item.caption && { caption: item.caption }),
     };
   });
-  // После «Стоп» SDK не присылает то, что не успело нарисоваться: на эти места тоже нужно слово об остановке.
-  const unsent = stopped ? Math.max(ordered - items.length, 0) : 0;
+  // Без `places` SDK после «Стоп» не присылает то, что не успело нарисоваться: на эти места тоже нужно слово об остановке.
+  const unsent = stopped && !places ? Math.max(ordered - items.length, 0) : 0;
   return (
     <div data-generated-images="">
       <ReplyPictures {...(wide && { wide })} pictures={[...pictures, ...Array.from({ length: unsent }, () => interrupted)]} />

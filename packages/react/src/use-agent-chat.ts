@@ -3,7 +3,7 @@ import { anySignal } from "./liveness/any-signal";
 import type { FeedChange, FeedChangeKind, HistoryView } from "./history-view";
 import { closeEndedAnswerParts, createReasoningClock, lastLiveAt, observeLastAnswer } from "./ended-answer-parts";
 import type { ReasoningClock } from "./ended-answer-parts";
-import { closeStoppedToolCalls } from "./close-stopped-tool-calls";
+import { closeStoppedToolCalls, hasUnfinishedToolCall } from "./close-stopped-tool-calls";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import type { FileUIPart } from "ai";
@@ -25,6 +25,8 @@ import type { AgentAppBridge, ScreenPlace } from "./app-bridge/app-bridge";
 import { pause } from "./pause";
 import { appRefusalOf } from "./app-refusal";
 import type { AppRefusal } from "./app-refusal";
+import { useImageRetry } from "./image-retry/use-image-retry";
+import type { DescribeImageRetry } from "./image-retry/use-image-retry";
 import { serverRefusalOf } from "./server-refusal";
 import type { ServerRefusal } from "./server-refusal";
 import { helperProgressOf, pendingHelperApprovalId } from "./helpers/helper-call";
@@ -166,6 +168,8 @@ export interface AgentChatState {
    * остаётся в истории чата. Живые демонстрации в таком чате не запускаются.
    */
   externalContent: boolean;
+  /** Повтор одной картинки ответа; `undefined` — сервер его не подключил. */
+  imageRetryOf: DescribeImageRetry | undefined;
   /** Связь с сервером: обычная работа, идут попытки подключиться, попытки исчерпаны. */
   connection: ConnectionState;
   /**
@@ -281,8 +285,14 @@ interface ServerHistory {
   modelAcceptsImages?: unknown;
   /** В чат попал чужой текст (веб, файл человека, инструмент с пометкой): живые демонстрации не запускаются. */
   externalContent?: unknown;
+  /** Одну картинку ответа можно повторить; нет у старого сервера и без `imageRetry`. */
+  imageRetry?: unknown;
+  /** Предел картинок на ответ: места сверх него не повторяются. */
+  imageRetryLimit?: unknown;
   messages: AgentChatMessage[];
   running: boolean;
+  /** Ответ, который сервер ещё дописывает после «Стопа». Нет у старых серверов и когда такого ответа нет. */
+  stoppingAnswerId?: unknown;
   /**
    * Ответ в истории идёт, а живого потока у этой копии сервера нет: сервер упал и поднялся, или ответ ведёт другая копия.
    * Нет у серверов до этапа 8в.
@@ -346,6 +356,11 @@ const COMPACTION_POLL_LIMIT_MS = 12 * 60_000;
 const DETACHED_ANSWER_CHECK_EVERY_MS = 3_000;
 /** Сколько ждать итога брошенного ответа от сервера; дальше ответ прерывается на экране и можно «Повторить». */
 const DETACHED_ANSWER_GIVE_UP_MS = 30_000;
+
+/** Как часто спрашивать итог ответа, который сервер дописывает после «Стопа»: обычно это секунда-две. */
+const STOPPED_ANSWER_CHECK_EVERY_MS = 400;
+/** Дольше остановленный ответ не ждётся: на экране остаётся то, что было при «Стопе». */
+const STOPPED_ANSWER_GIVE_UP_MS = 15_000;
 
 /** Сколько раз склейка пробует правку, если сервер отвечает «занят», и через сколько мс. */
 const REPLACE_ATTEMPTS = 6;
@@ -461,6 +476,9 @@ export function useAgentChat({
   const backgroundTasksAvailable = backgroundCapability?.chatUrl === chatUrl ? backgroundCapability.available : true;
   const [modelAcceptsImages, setModelAcceptsImages] = useState<boolean | undefined>(undefined);
   const [externalContent, setExternalContent] = useState(false);
+  const [imageRetrySupported, setImageRetrySupported] = useState(false);
+  const [imageRetryLimit, setImageRetryLimit] = useState<number | undefined>(undefined);
+  const [eventsOpen, setEventsOpen] = useState(false);
   const showClosure = useCallback((next: ChatClosure | null) => {
     setClosed((current) => (current?.code === next?.code && current?.message === next?.message ? current : next));
   }, []);
@@ -481,6 +499,8 @@ export function useAgentChat({
       setModelAcceptsImages(typeof history.modelAcceptsImages === "boolean" ? history.modelAcceptsImages : undefined);
       // Только включается: история, прочитанная раньше куска потока, признак не снимает.
       if (history.externalContent === true) setExternalContent(true);
+      setImageRetrySupported(history.imageRetry === true);
+      setImageRetryLimit(typeof history.imageRetryLimit === "number" ? history.imageRetryLimit : undefined);
     },
     [chatId, chatUrl, reportTitle, showClosure],
   );
@@ -1410,39 +1430,81 @@ export function useAgentChat({
       ownTurnRequest.current = null;
       // Пропущенное перечитывание относится к прежнему чату: новый читает свою историю сам.
       rereadWhenFree.current = false;
+      stoppedHere.current = null;
+      rereadStoppedAnswer.current = false;
     };
   }, [chatId]);
   const [approvalPendingId, setApprovalPendingId] = useState<string | null>(null);
   const [approvalFailure, setApprovalFailure] = useState<{ id: string; kind: ApprovalFailureKind; text?: string } | null>(null);
   /** Подтверждение, ответ на которое идёт на сервер: id запроса и показ чата, где его дали. */
   const approving = useRef<ChatOwned<string> | null>(null);
+  /** Ответ на виджет в пути (`useWidgetAnswer`, объявлен ниже). */
+  const answeringWidgetRef = useRef<() => boolean>(() => false);
+  /**
+   * Решение по запросу или ответ на виджет в пути: сервер мог уже продолжить ход, и к нему подключится сам этот ответ.
+   * `busy` этого ещё не знает.
+   */
+  const answeringRequest = useCallback(
+    () => ownedBy(approving.current, chatLifetime.current.signal) !== undefined || answeringWidgetRef.current(),
+    [],
+  );
 
   /** Номер последнего перечитывания истории и номер самого нового из показанных. */
   const historyReads = useRef({ started: 0, shown: 0 });
   /** Перечитывание по событию пропущено, потому что чат был занят: история перечитается, когда он освободится. */
   const rereadWhenFree = useRef(false);
+  /** Ответ, который остановил человек в этой вкладке: сервер дописывает его до `until`, на экране он не оживает. */
+  const stoppedHere = useRef<{ answerId: string | undefined; until: number } | null>(null);
+  /** После «Стопа» остались незаконченные вызовы: их итог вкладка спросит сама, когда экран покажет остановку. */
+  const rereadStoppedAnswer = useRef(false);
+  const [stoppedAnswers, setStoppedAnswers] = useState(0);
+  /** История прочитана, пока сервер дописывает остановленный здесь ответ: свой (`stoppingAnswerId`) или на другой копии. */
+  const isClosingStopped = useCallback((history: ServerHistory): boolean => {
+    const stopped = stoppedHere.current;
+    if (!stopped) return false;
+    // До первого куска ответа вкладка не знает его id: останавливается он.
+    if (history.running) return history.stoppingAnswerId !== undefined && (stopped.answerId === undefined || history.stoppingAnswerId === stopped.answerId);
+    return history.detachedAnswer === true && stopped.answerId !== undefined && history.messages.at(-1)?.id === stopped.answerId;
+  }, []);
+  /** Страница попросила перечитать чат (`reloadKey`), а он занят: история перечитается, когда он освободится. */
+  const reloadWanted = useRef(false);
 
   /**
    * Перечитывает историю с сервера и показывает её; идущий ход подхватывается. `unlessFeedChanged` — для опроса: пока
    * шёл запрос, человек отправил вопрос или нажал «Повторить» — старая история не стирает новое. Ленту, сменённую другим
    * перечитыванием, менял сервер, а не человек: более новое чтение её показывает, а запоздавшее старое — нет.
+   * `reload` — просьба страницы (`reloadKey`). Оба ждут, пока чат освободится: показ истории поверх своего хода
+   * подключил бы вкладку к нему второй раз, и вопрос виджета пропал бы с экрана до конца ответа.
+   * Остановленный здесь ответ сервер ещё дописывает — история ждёт его итога, а не подключается к нему заново.
+   * `afterStop` — вкладка сама спрашивает итог остановленного ответа: идущий ход к нему не относится.
    */
   const refreshFromServer = useCallback(
-    async (signal: AbortSignal, options: { unlessFeedChanged?: boolean } = {}): Promise<boolean> => {
+    async (signal: AbortSignal, options: { unlessFeedChanged?: boolean; reload?: boolean; afterStop?: boolean } = {}): Promise<boolean> => {
       const shown = messagesRef.current;
       const read = ++historyReads.current.started;
       const shownBefore = historyReads.current.shown;
-      const history = await loadHistory(signal);
+      let history = await loadHistory(signal);
+      while (!signal.aborted && typeof history !== "string" && isClosingStopped(history)) {
+        if (Date.now() >= stoppedHere.current!.until) return true;
+        await pause(STOPPED_ANSWER_CHECK_EVERY_MS, signal);
+        if (signal.aborted) return true;
+        history = await loadHistory(signal);
+      }
       if (signal.aborted) return true;
+      if (options.afterStop && (busyRef.current || (typeof history !== "string" && history.running))) {
+        // Человек уже отправил новое: итог остановленного ответа покажется, когда его ход кончится.
+        if (busyRef.current) rereadWhenFree.current = true;
+        return true;
+      }
       if (options.unlessFeedChanged) {
         if (historyReads.current.shown > read) return true;
         // Ленту сменил человек (вопрос, «Повторить») или его ход: история без этого хода её не стирает и потом.
         if (messagesRef.current !== shown && historyReads.current.shown === shownBefore) return true;
-        // Занят чужим ходом (подхваченный ответ, серия попыток): событие не теряется, история перечитается после.
-        if (busyRef.current) {
-          rereadWhenFree.current = true;
-          return true;
-        }
+      }
+      // Занят (подхваченный ответ, серия попыток, свой ответ на виджет в пути): просьба не теряется, история перечитается после.
+      if ((options.unlessFeedChanged || options.reload) && (busyRef.current || answeringRequest())) {
+        (options.reload ? reloadWanted : rereadWhenFree).current = true;
+        return true;
       }
       if (typeof history !== "string") historyReads.current.shown = Math.max(historyReads.current.shown, read);
       if (history === "not_found") {
@@ -1456,7 +1518,7 @@ export function useAgentChat({
       if (!connected && !signal.aborted) startSeries();
       return true;
     },
-    [applyServerHistory, loadHistory, startSeries],
+    [answeringRequest, applyServerHistory, isClosingStopped, loadHistory, startSeries],
   );
 
   /**
@@ -1474,26 +1536,6 @@ export function useAgentChat({
   browserCallGoneRef.current = () => {
     if (!busyRef.current) void rereadHistory(chatLifetime.current.signal);
   };
-
-  // Новый `reloadKey` посреди ответа ждёт его конца: перечитывание не обрывает идущий ответ старой историей.
-  const shownReloadKey = useRef(reloadKey);
-  const reloadWanted = useRef(false);
-  useEffect(() => {
-    if (shownReloadKey.current !== reloadKey) {
-      shownReloadKey.current = reloadKey;
-      reloadWanted.current = true;
-    }
-    if (busy) return;
-    const signal = chatLifetime.current.signal;
-    if (reloadWanted.current) {
-      reloadWanted.current = false;
-      rereadWhenFree.current = false;
-      void refreshFromServer(signal);
-    } else if (rereadWhenFree.current) {
-      rereadWhenFree.current = false;
-      void refreshFromServer(signal, { unlessFeedChanged: true });
-    }
-  }, [busy, reloadKey, refreshFromServer]);
 
   // Ответ идёт без живого потока: история перечитывается, пока сервер не прервёт его. Сервер так и не ответил итогом —
   // ответ прерывается на экране, и человек может нажать «Повторить» без перезагрузки страницы.
@@ -1624,6 +1666,54 @@ export function useAgentChat({
     showSpendingExhausted: (info) => setSpending({ state: "exhausted", info }),
     errorKindOf,
   });
+  answeringWidgetRef.current = answeringWidget;
+
+  // Новый `reloadKey` посреди ответа ждёт его конца: перечитывание не обрывает идущий ответ старой историей.
+  const shownReloadKey = useRef(reloadKey);
+  useEffect(() => {
+    if (shownReloadKey.current !== reloadKey) {
+      shownReloadKey.current = reloadKey;
+      reloadWanted.current = true;
+    }
+    // Конец ответа на виджет или запрос меняет `widgetPendingId` и `approvalPendingId`: отложенное дождётся и отказа.
+    if (busy || answeringRequest()) return;
+    const signal = chatLifetime.current.signal;
+    if (reloadWanted.current) {
+      reloadWanted.current = false;
+      rereadWhenFree.current = false;
+      rereadStoppedAnswer.current = false;
+      void refreshFromServer(signal, { reload: true });
+    } else if (rereadWhenFree.current || rereadStoppedAnswer.current) {
+      const afterStop = rereadStoppedAnswer.current;
+      rereadWhenFree.current = false;
+      rereadStoppedAnswer.current = false;
+      void refreshFromServer(signal, { unlessFeedChanged: true, afterStop });
+    }
+  }, [answeringRequest, approvalPendingId, busy, reloadKey, refreshFromServer, stoppedAnswers, widgetPendingId]);
+
+  const imageRetryOf = useImageRetry({
+    chatUrl,
+    supported: imageRetrySupported,
+    maxImagesPerAnswer: imageRetryLimit,
+    eventsOpen,
+    allowed: loaded && capabilities.retry && !closed,
+    messages: shownMessages,
+    unfinishedAnswerId: busy && shownMessages.at(-1)?.role === "assistant" ? shownMessages.at(-1)!.id : undefined,
+    setMessages,
+    request,
+    requestTimeoutMs: () => settingsRef.current.requestTimeoutMs,
+    chatSignal: () => chatLifetime.current.signal,
+    refresh: (signal) => refreshFromServer(signal, { unlessFeedChanged: true }),
+    onStart: () => setServerRefusal(null),
+    onRefused: async (response) => {
+      const spendingLimit = response.status === 429 ? await spendingRefusalOf(response) : null;
+      if (spendingLimit) return setSpending({ state: "exhausted", info: spendingLimit });
+      const refused = await serverRefusalOf(response);
+      if (!refused) return;
+      announceAppRefusal(refused);
+      if (refused.kind !== "chat_closed") setServerRefusal(refused);
+    },
+  });
 
   // Смена чата: подтверждение, виджет и передача поправок прежнего чата больше не держат экран занятым. Их запросы
   // доходят до сервера, но результат ничего не пишет (ownedBy, chat-lifetime.ts).
@@ -1638,10 +1728,7 @@ export function useAgentChat({
     [chatId, forgetWidgetAnswer],
   );
 
-  const ownTurnStarting = useCallback(
-    () => busyRef.current || sending.current || ownedBy(approving.current, chatLifetime.current.signal) !== undefined || answeringWidget(),
-    [answeringWidget],
-  );
+  const ownTurnStarting = useCallback(() => busyRef.current || sending.current || answeringRequest(), [answeringRequest]);
 
   // Подписка на события чата, пока ответ не идёт: ход, начатый не из этой вкладки (фон, мессенджер, другая вкладка),
   // подхватывается тем же путём, что после перезагрузки; изменения задач поднимают `tasksVersion`. Пока подписка была
@@ -1672,7 +1759,11 @@ export function useAgentChat({
       delaysMs: settingsRef.current.reconnectDelaysMs,
       silenceTimeoutMs: settingsRef.current.silenceTimeoutMs,
       historyVersion: () => historyVersion.current?.url === chatUrl ? historyVersion.current.version : undefined,
+      onClose: () => {
+        if (!watch.signal.aborted) setEventsOpen(false);
+      },
       onOpen: (historyMatches) => {
+        setEventsOpen(true);
         setTasksVersion((version) => version + 1);
         if (!historyMatches && !ownTurnStarting() && connectionRef.current !== "offline") void refreshFromServer(chatSignal, { unlessFeedChanged: true });
       },
@@ -1690,7 +1781,7 @@ export function useAgentChat({
           if (appEvent) reportAppEvent.current?.(appEvent, messageId);
           // Событие хука после «Стопа» уже лежит в ответе: перечитанная история покажет его в ленте.
           if (appEvent && messageId && !ownTurnStarting()) void refreshFromServer(chatSignal, { unlessFeedChanged: true });
-        } else if ((event.type === "turn-started" || event.type === "notice-added" || event.type === "message-added" || event.type === "answer-edited" || event.type === "greeting-replaced" || event.type === "branch-selected" || event.type === "turn-held") && !ownTurnStarting()) {
+        } else if ((event.type === "turn-started" || event.type === "notice-added" || event.type === "message-added" || event.type === "answer-edited" || event.type === "greeting-replaced" || event.type === "branch-selected" || event.type === "turn-held" || event.type === "image-retry-changed") && !ownTurnStarting()) {
           void refreshFromServer(chatSignal, { unlessFeedChanged: true });
         }
       },
@@ -1701,6 +1792,7 @@ export function useAgentChat({
     return () => {
       chatSignal.removeEventListener("abort", stopWatch);
       watch.abort();
+      setEventsOpen(false);
       releaseEarly();
     };
   }, [watchEnabled, busy, chatUrl, loaded, notFound, ownTurnStarting, refreshFromServer, request, showClosure, pageWake]);
@@ -2008,11 +2100,21 @@ export function useAgentChat({
       // id хода вкладки — в момент нажатия: ход останавливается, даже если сервер ещё не начал его.
       const turnRequestId = ownTurnRequest.current ?? undefined;
       stopsPressed.current += 1;
+      const last = messagesRef.current.at(-1);
+      stoppedHere.current = { answerId: last?.role === "assistant" ? last.id : undefined, until: Date.now() + STOPPED_ANSWER_GIVE_UP_MS };
       const stopped: Promise<void> = (async () => {
         await postStop(request, chatUrl, turnRequestId, settingsRef.current.requestTimeoutMs);
         if (lifetime.aborted) return;
         await stopChat();
-        if (!lifetime.aborted) setMessages((messages) => markLastAnswerStopped(messages, reasoningClock.current));
+        if (lifetime.aborted) return;
+        const answer = messagesRef.current.at(-1);
+        setMessages((messages) => markLastAnswerStopped(messages, reasoningClock.current));
+        // Инструмент мог отдать сделанное уже после «Стопа» (готовые картинки): итог знает только сервер. Поправки
+        // перечитывают историю сами.
+        if (answer?.role === "assistant" && hasUnfinishedToolCall(answer.parts) && !ownedBy(handOff.current, lifetime)) {
+          rereadStoppedAnswer.current = true;
+          setStoppedAnswers((count) => count + 1);
+        }
       })().finally(() => {
         if (stopping.current?.value === stopped) stopping.current = null;
       });
@@ -2320,6 +2422,7 @@ export function useAgentChat({
     savedModelChoice,
     modelAcceptsImages,
     externalContent,
+    imageRetryOf,
     connection,
     retry,
     selectBranch,

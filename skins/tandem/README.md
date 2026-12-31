@@ -93,3 +93,4 @@ import { tandemMessengersSkin } from "@ykurilov/agent-chat-skin-tandem/messenger
 Карточки подтверждения блокируют кнопки по `approval.pending`, включая ожидание конца ответа агента.
 В этом случае `approval.waitingForTurn` включает подпись `labels.approvalWaitingForTurn`.
 Поля действия подписаны названиями из `fieldLabels`, плашка фоновой задачи показывает действие и время ([договор 44](../../docs/skin-v44.md)).
+У несозданной или остановленной картинки — «Повторить» на её плитке, если сервер подключил `imageRetry` ([договор 45](../../docs/skin-v45.md)).

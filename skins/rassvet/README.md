@@ -1,6 +1,6 @@
 # Скин Рассвет
 
-`@ykurilov/agent-chat-skin-rassvet` — скин Agent Chat SDK в дизайн-системе «Рассвет», договор `ChatSkin` [v44](../../docs/skin-v44.md). Собран из готовых деталей пакета [`@ykurilov/rassvet`](https://www.npmjs.com/package/@ykurilov/rassvet). **Тема только светлая.** Части, для которых в «Рассвете» пока нет детали, работают, но выглядят просто: [список ниже](#что-пока-выглядит-просто).
+`@ykurilov/agent-chat-skin-rassvet` — скин Agent Chat SDK в дизайн-системе «Рассвет», договор `ChatSkin` [v45](../../docs/skin-v45.md). Собран из готовых деталей пакета [`@ykurilov/rassvet`](https://www.npmjs.com/package/@ykurilov/rassvet). **Тема только светлая.** Части, для которых в «Рассвете» пока нет детали, работают, но выглядят просто: [список ниже](#что-пока-выглядит-просто).
 
 ## Подключение
 

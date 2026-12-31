@@ -17,6 +17,17 @@ export interface DiagramsClient {
 }
 
 /**
+ * Повтор отдельных картинок вызова: `places` — места, которые рисуются заново или снова не вышли, `start` — начать повтор
+ * картинки с этим номером (с 1). Нет `start` — начать нельзя: нет права `retry` или чат закрыт.
+ */
+export interface ImageRetryOfCall {
+  places: ReadonlyArray<{ number: number; state: "running" | "failed"; reason?: string; retryable?: boolean }>;
+  start?: (number: number) => void;
+  /** Предел картинок на ответ и все вызовы этого инструмента в нём по порядку: места сверх предела не повторяются. */
+  limit?: { maxImages: number; calls: ReadonlyArray<ToolUIPart | DynamicToolUIPart> };
+}
+
+/**
  * Картинки агента на экране (пакет `@ykurilov/agent-chat-images`, `imagesClient`; библиотека картинок
  * `@ykurilov/agent-chat-image-library`, `imageLibraryClient`): сообщает слою поведения имя инструмента и превращает его
  * вызов в вид для скина. Нет `describe`-результата — вызов остаётся обычной строкой инструмента.
@@ -30,6 +41,8 @@ export interface ImagesClient {
     chatId: string;
     /** Открыть картинку в окне просмотра; `key` — id вложения. */
     openImage: (key: string, trigger: HTMLElement) => void;
+    /** Одну картинку можно повторить (сервер подключил `imageRetry`, ответ закончен). Нет — вид как раньше. */
+    retry?: ImageRetryOfCall;
   }): GeneratedImagesView | undefined;
 }
 

@@ -280,8 +280,19 @@ export interface GeneratedImagesView {
         caption?: string;
         onOpen: (trigger: HTMLElement) => void;
       }
-    | { state: "failed"; key: string; reason: string }
+    | {
+        state: "failed";
+        key: string;
+        reason: string;
+        /** Версия 45, необязательное: заново нарисовать только эту картинку. Нет — повторить нельзя или бесполезно. */
+        onRetry?: () => void;
+      }
   >;
+  /**
+   * Версия 45, необязательное: все места по порядку, вместе с остановленными. Есть, когда сервер умеет повторять одну
+   * картинку, — рисовать по нему вместо `items` и `stopped`. `onRetry` — кнопка повтора на этом месте.
+   */
+  places?: Array<GeneratedImagesView["items"][number] | { state: "stopped"; key: string; onRetry?: () => void }>;
   /** Человек нажал «Стоп»: показать `labels.images.stopped`. */
   stopped: boolean;
   /**
@@ -375,7 +386,7 @@ export interface StaffMessageView {
 }
 
 /**
- * Договор скина, версия 44: необязательные ToolCallRow.fieldLabels и HelperCallView.approvalAction.fieldLabels — названия полей входа для человека, AgentNoticeView.approvalAction — что просит разрешить фоновая задача, AgentNoticeView.at и StaffMessage.at — время события; docs/skin-v44.md. Версия 43: необязательные UserMessage.branches и AgentMessage.branches — данные переключателя веток (`BranchesView`) рядом с готовым `branchSwitcher`; docs/skin-v43.md. Версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
+ * Договор скина, версия 45: необязательные GeneratedImagesView.places и onRetry у несозданной и остановленной картинки — повтор одной картинки на её месте; docs/skin-v45.md. Версия 44: необязательные ToolCallRow.fieldLabels и HelperCallView.approvalAction.fieldLabels — названия полей входа для человека, AgentNoticeView.approvalAction — что просит разрешить фоновая задача, AgentNoticeView.at и StaffMessage.at — время события; docs/skin-v44.md. Версия 43: необязательные UserMessage.branches и AgentMessage.branches — данные переключателя веток (`BranchesView`) рядом с готовым `branchSwitcher`; docs/skin-v43.md. Версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
  * Скины 28 работают без правок. В версии 28 добавились только необязательные значки шагов и заголовки раздумий:
  * `WorkStepsView.live.icon`, `WorkStepsView.done.items`, `icons`, `moreIcons` и `Reasoning.title`, docs/skin-v28.md;
  * скин версии 27 работает без правок: шаги без значков, раздумья — «Думал N сек».
@@ -694,7 +705,10 @@ export interface ChatSkin {
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
-    /** `false`: пусто, одни пробелы или идёт ответ. */
+    /**
+     * `false`: пусто, одни пробелы или идёт ответ. Пока история чата грузится — `true`: нажатие нужно пропустить к
+     * `onSubmit`, текст уйдёт сам, как только история придёт.
+     */
     canSubmit: boolean;
     /** Идёт ответ. */
     busy: boolean;

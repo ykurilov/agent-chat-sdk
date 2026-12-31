@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { ChatClosure } from "../access/chat-closure";
+import type { ImageRetryView } from "../image-retry/image-retry";
 
 /** Версия формата сообщений. 1 — формат `UIMessage` из `ai` 7. */
 export const CURRENT_FORMAT_VERSION = 1;
@@ -143,6 +144,8 @@ export interface ChatMessageMetadata {
    * (`createChatService({ thoughtTitles })`). Хранятся в самих частях рассуждения; нет — заголовков нет.
    */
   thoughtTitles?: Record<string, string>;
+  /** Повторы отдельных картинок этого ответа (`imageRetry`): идут или снова не вышли. Нет таких — поля нет. */
+  imageRetries?: ImageRetryView[];
   status?: AnswerStatus;
   error?: ChatError;
   /** Есть, если озвучку ответа оборвало перебивание. */

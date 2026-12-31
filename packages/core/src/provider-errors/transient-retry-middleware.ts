@@ -125,6 +125,8 @@ export function createTransientRetryMiddleware(context: TransientRetryContext = 
     let waitedMs = 0;
     let silences = 0;
     for (let attempt = 0; ; attempt++) {
+      // «Стоп» мог прийти, пока готовился шаг (снимок `stepContext`): AI SDK отмену перед запросом не проверяет.
+      abortSignal?.throwIfAborted();
       try {
         return await attemptOnce();
       } catch (error) {

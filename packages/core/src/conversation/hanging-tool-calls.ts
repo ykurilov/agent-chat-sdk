@@ -26,6 +26,15 @@ export const isHangingToolCall = (part: MessagePart): boolean => {
   return state === "input-available" || (state === "output-available" && preliminary === true);
 };
 
+/** Вызовы, чьего итога в ответе ещё нет: висящие и разрешённые человеком (у них до итога остаётся `approval-responded`). */
+export const unfinishedCallIds = (parts: readonly MessagePart[]): string[] =>
+  parts.flatMap((part) => {
+    if (!isToolPart(part)) return [];
+    const { toolCallId, state, approval } = part as ToolPartView & { approval?: { approved?: boolean } };
+    const allowed = state === "approval-responded" && approval?.approved === true;
+    return toolCallId !== undefined && (allowed || isHangingToolCall(part)) ? [toolCallId] : [];
+  });
+
 /**
  * Текст ошибки оборванного вызова (FR-053): действие могло выполниться частично. Был промежуточный вывод — он идёт
  * следом (строка как есть, остальное — JSON), обрезанный до 2000 знаков. Из той же части — те же байты (кэш модели).

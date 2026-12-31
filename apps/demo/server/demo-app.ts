@@ -304,7 +304,12 @@ export async function createDemoApp(options: DemoAppOptions) {
   const webTools = createDemoWebTools({ model: options.model, env: options.env, storage });
   const historySearch = createHistorySearchTools({ storage });
   // Файлы вложений лежат рядом с базой: удалил базу — удалил и файлы.
-  const attachments = createAttachments({ storage: createDiskAttachmentStorage({ directory: attachmentsDirectory(options.databaseFile) }) });
+  const attachments = createAttachments({
+    storage: createDiskAttachmentStorage({ directory: attachmentsDirectory(options.databaseFile) }),
+    // Браузерные тесты идут одновременно под одним человеком. С обычными пределами на человека (3 загрузки сразу,
+    // 30 неотправленных файлов) тест получал бы «сервер занят» или «слишком много файлов» из-за соседних тестов.
+    ...(mock && { limits: { maxParallelUploads: 32, maxParallelUploadsPerUser: 32, maxUnsentFiles: 1_000, maxUnsentBytes: 2 * 1024 ** 3 } }),
+  });
   const resolveUser = async (request: Request) => {
     const user = readCookie(request, "demo-user");
     return demoUsers.find((known) => known === user) ? { id: user! } : null;
@@ -336,6 +341,8 @@ export async function createDemoApp(options: DemoAppOptions) {
     thoughtTitles: { model: { ...demoDefaultChoice, reasoning: "off" }, enabled: ({ ownerId }) => ownerId === "boris" },
     ...(spending && { limits: spending.limits }),
     attachments,
+    // Повтор одной картинки на её месте.
+    ...(images?.retry && { imageRetry: images.retry }),
     ...(memory && { memory }),
     chatList: true,
     // Чаты уроков: страница `/lesson` открывает чат по ключу `lesson:demo`, первым пишет агент.

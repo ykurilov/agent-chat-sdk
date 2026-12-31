@@ -89,6 +89,9 @@ import { toAgentChatMessage } from "./conversation/to-agent-chat-message";
 import { newStoredMessage, subjectOfChat } from "./conversation/types";
 import { checkedAnswerEditData, withAnswerEdit } from "./conversation/answer-edit-record";
 import type { AnswerEditedHandler, AnswerEditedInput } from "./conversation/answer-edit-record";
+import { createImageRetries } from "./image-retry/create-image-retries";
+import { hasRunningImageRetry, ImageRetryError, withoutImageRetries } from "./image-retry/image-retry";
+import type { ImagePlaceRef, ImageRetry, ImageRetryStart } from "./image-retry/image-retry";
 import { createAnswerEdited } from "./conversation/answer-edited";
 import type { AnswerEdit } from "./conversation/answer-edit";
 import { AnswerEditError, answerText, editAnswerParts } from "./conversation/edit-answer-parts";
@@ -619,6 +622,12 @@ export interface ChatServiceOptions {
   /** Фоновые задачи (пакет `@ykurilov/agent-chat-background`). Нет — запрос к модели побайтно прежний. */
   background?: BackgroundTasks;
   /**
+   * Повтор одной несозданной или остановленной картинки в законченном ответе: `images.retry` пакета
+   * `@ykurilov/agent-chat-images`. Нужно хранилище с `replaceFinishedMessageParts`, иначе ошибка при создании службы.
+   * Нет — повторить можно только ответ целиком, запрос и история прежние.
+   */
+  imageRetry?: ImageRetry | undefined;
+  /**
    * Ход закончен (любой итог: законченный, остановленный, с ошибкой, прерванный, ждущий человека): итог уже записан.
    * Ход обработчик не ждёт; бросок или отказ уходит в `logError`. Нет — ничего не зовётся.
    */
@@ -728,6 +737,8 @@ export interface ChatHistory {
   chat: Chat;
   messages: AgentChatMessage[];
   running: boolean;
+  /** Идущий ответ остановлен и дописывает итог (до нескольких секунд): вместо подключения к нему перечитайте историю. Нет такого — поля нет. */
+  stoppingAnswerId?: string;
   /**
    * Последний ответ ещё идёт, но его потока на этой копии сервера нет: его вела упавшая или другая копия (FR-060).
    * Клиент перечитывает историю, пока ответ не закончится или его не прервёт проверка брошенных ответов.
@@ -758,6 +769,10 @@ export interface ChatHistory {
    * сообщения чата, не только текущая ветка; признак не пропадает. Нет чужого текста — поля нет.
    */
   externalContent?: true;
+  /** Одну картинку ответа можно повторить (`retryImage`): сервер подключил `imageRetry`. Нет — поля нет. */
+  imageRetry?: true;
+  /** Предел картинок на ответ (`ImageRetry.maxImagesPerAnswer`): места сверх него не повторяются. Нет предела — поля нет. */
+  imageRetryLimit?: number;
 }
 
 /**
@@ -1174,6 +1189,18 @@ export interface ChatService {
    */
   steer(userId: string, chatId: string, message: IncomingUserMessage, options?: { page?: TurnRequestContext }): Promise<SteerResult>;
   /**
+   * Рисует заново одну несозданную или остановленную картинку законченного ответа, на её месте. Ход агента не
+   * начинается, соседние картинки и текст не меняются. Возвращается, как только повтор записан в ответ: итог — событием
+   * `image-retry-changed` и в истории (`metadata.imageRetries`). Второе нажатие, другая вкладка и другая копия сервера
+   * видят `running` и второй генерации не начинают. Проверки: право `retry`, чат открыт, `beforeTurn` с действием
+   * `retry` и полем `imageRetry` (`turnNotStarted` — только если повтор не начался), лимиты расходов. Пока картинка
+   * рисуется, правка этого ответа и общий «Повторить» отвечают «занято».
+   * @throws ImageRetryError
+   * @throws SpendingLimitReachedError
+   * @throws ChatBusyError чат удаляется, сервер останавливается или в чате как раз начинается ход либо правка ответа.
+   */
+  retryImage(userId: string, chatId: string, place: ImagePlaceRef): Promise<ImageRetryStart>;
+  /**
    * Новый ответ на последний вопрос ветки: после ошибки, стопа, прерывания или пустого ответа,
    * а также если вопрос остался без ответа. Прежний ответ остаётся соседней веткой.
    */
@@ -1311,7 +1338,8 @@ function isInvalidTurnRequest(error: unknown): boolean {
     error instanceof InvalidWidgetAnswerError ||
     error instanceof WidgetAnswerRefusedError ||
     error instanceof AttachmentRejectedError ||
-    error instanceof ChatNotFoundError
+    error instanceof ChatNotFoundError ||
+    error instanceof ImageRetryError
   );
 }
 
@@ -1609,6 +1637,19 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   const stopRequests = createStopRequests({ storage, now, logError });
   /** Чаты, которые удаляются: сжатие «сейчас» и загрузка файлов в них не пускаются. */
   const deleting = new Set<string>();
+  const imageRetries =
+    options.imageRetry &&
+    createImageRetries({
+      imageRetry: options.imageRetry,
+      storage,
+      isBusy: (chatId) => closing || deleting.has(chatId) || starting.has(chatId),
+      changed: ({ ownerId, chatId, messageId, pictureAdded }) => {
+        // Итог вызова в истории законно другой: следующий ход — не промах кэша.
+        if (pictureAdded) cacheMissWatch?.forget(chatId);
+        chatEvents.emit({ type: "image-retry-changed", ownerId, chatId, messageId });
+      },
+      logError,
+    });
   /**
    * Закрытие и открытие из кода, пока чат занят ходом: чат уже такой (`null` — открыт), запись ляжет в конец ветки после
    * хода. Иначе запись встала бы между вопросом и ответом.
@@ -1772,12 +1813,24 @@ export function createChatService(input: ChatServiceOptions): ChatService {
   }
 
   /**
+   * Остановленный ход дописывает итог (в том числе инструмента с `declareResultAfterStop`): это недолго, и «занято» тут ни
+   * к чему. Идущий ход не ждётся; не дописал за срок — дальше решает обычная проверка занятости.
+   */
+  async function stoppedTurnClosed(chatId: string): Promise<void> {
+    if (!registry.isStopping(chatId)) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([registry.finished(chatId), new Promise<void>((resolve) => (timer = setTimeout(resolve, STOPPED_TURNS_WAIT_MS)))]);
+    clearTimeout(timer);
+  }
+
+  /**
    * Лимит расходов, затем `start` под замком чата: чат закрыт или занят — отказ до записи. «Записать и промолчать»
    * денег не стоит: лимит не спрашивается.
    */
   async function checkedStart<T>(input: TurnGateInput, start: (pass: TurnPass) => Promise<T>, pass: TurnPass = { kind: "turn" }): Promise<T> {
     const chatId = input.chat.id;
     if (pass.kind !== "hold") await assertWithinSpendingLimit(input.userId, chatId);
+    await stoppedTurnClosed(chatId);
     return whileStarting(chatId, async () => {
       if (OPEN_CHAT_ACTIONS.has(input.action)) await assertStillOpen(chatId);
       else await carryLegacyClosure(chatId);
@@ -2271,6 +2324,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       }),
       // Ход передаётся новому ответу на поправки: он вот-вот пойдёт, поток подождёт его.
       running: runningId !== null || handOffs.has(chatId),
+      ...(runningAnswerId !== null && registry.isStopping(chatId) && { stoppingAnswerId: runningAnswerId }),
       detachedAnswer: isDetachedAnswer(answerBeforeCorrections(branch), runningId),
       // Сводка пересказывает выходы служебных инструментов: при `modelDetails: false` разделитель без текста.
       compactions: visibility.visibleCompactions(await compaction.markers(chatId, branch)),
@@ -2280,6 +2334,8 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       ...(acceptsImages !== undefined && { modelAcceptsImages: acceptsImages }),
       // Только приложению с живыми демонстрациями: остальные поля не видят.
       ...(input.agent.liveDemos === true && chatHasExternalContent(messages) && { externalContent: true as const }),
+      ...(imageRetries && { imageRetry: true as const }),
+      ...(options.imageRetry?.maxImagesPerAnswer !== undefined && { imageRetryLimit: options.imageRetry.maxImagesPerAnswer }),
     };
   }
 
@@ -2550,8 +2606,11 @@ export function createChatService(input: ChatServiceOptions): ChatService {
     const last = branch.at(-1)!;
     const choice = effectiveChoiceOfChat(options.catalog, env, await ownChat(userId, chatId), defaultChoice);
     const sameModel = last.modelId === choice.modelId && last.providerId === choice.providerId;
-    const copied = action === "regenerate" ? partsKeptOnRegenerate(last.parts, widgets.waiting, { sameModel }) : partsForContinuation(last.parts, { sameModel });
+    const lastParts = withoutImageRetries(last.parts);
+    const copied = action === "regenerate" ? partsKeptOnRegenerate(lastParts, widgets.waiting, { sameModel }) : partsForContinuation(lastParts, { sameModel });
     if (!copied) return null;
+    // Картинка дорисуется в прежнем ответе: копия её вызова осталась бы без неё, и человек заплатил бы второй раз.
+    if (hasRunningImageRetry(last.parts, copied)) throw new ChatBusyError(chatId);
     // Скопированные события уже сработали в прежнем ответе: страница не сочтёт их живыми второй раз.
     const parts = markedAsCopiedAppEvents(copied, last.id);
     // Длительности рассуждений идут по их порядковому номеру: остаются только у скопированных рассуждений.
@@ -3790,6 +3849,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         registry.abort(chatId);
         await registry.finished(chatId);
         await compaction.cancel(chatId);
+        await imageRetries?.cancelChat(chatId);
         // Файлы — первыми: не удалились — чат цел, и удаление можно повторить; остаться файлам без чата нельзя.
         await options.attachments?.removeChatFiles?.(chatId);
         await storage.deleteChat(chatId);
@@ -4067,9 +4127,10 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         if (!answer) throw new AnswerEditError("message_not_found");
         if (answer.role !== "assistant") throw new AnswerEditError("not_an_answer");
         if (!branch.some((message) => message.id === messageId)) throw new AnswerEditError("not_on_current_branch");
-        if (answer.status !== "complete") throw new AnswerEditError("answer_busy");
+        // Рисуется картинка ответа: она легла бы в прежнюю версию, а в правленой осталась бы кнопка повтора за новые деньги.
+        if (answer.status !== "complete" || hasRunningImageRetry(answer.parts)) throw new AnswerEditError("answer_busy");
         before = foldAppState(branch);
-        const edited = editAnswerParts(answer.parts, edit, uneditableTools);
+        const edited = editAnswerParts(withoutImageRetries(answer.parts), edit, uneditableTools);
         if (!edited.ok) throw new AnswerEditError(edited.kind);
         const createdAt = nextSiblingTime(messages, selections, answer.parentId);
         const replacement = newStoredMessage({
@@ -4096,6 +4157,25 @@ export function createChatService(input: ChatServiceOptions): ChatService {
       return replaced;
     },
 
+    async retryImage(userId, chatId, place) {
+      const chat = await ownChat(userId, chatId);
+      if (!imageRetries) throw new ImageRetryError("unavailable");
+      await assertChatRules(userId, chat, { capabilities: ["retry"], open: true });
+      await stoppedTurnClosed(chatId);
+      return imageRetries.start({ ownerId: chat.ownerId, chatId }, place, (begin) =>
+        turnGate.admit(
+          { userId, chat, action: "retry", imageRetry: place },
+          async () => {
+            await assertWithinSpendingLimit(userId, chatId);
+            await assertStillOpen(chatId);
+            return begin();
+          },
+          // Начатый повтор уже рисуется за деньги: приложение не должно вернуть за него квоту.
+          ({ status }) => (status === "started" ? undefined : "no_turn"),
+        ),
+      );
+    },
+
     async retry(userId, chatId, page) {
       const chat = await ownChat(userId, chatId);
       const scope: RequestScope = {};
@@ -4119,6 +4199,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         if (!last || !isRetryableAnswer(last) || branch.at(-2)?.role !== "user") {
           throw new NothingToRetryError(chatId);
         }
+        if (hasRunningImageRetry(last.parts)) throw new ChatBusyError(chatId);
         const stateBefore = foldAppState(tree.branch);
         // Оборванный ход с выполненными вызовами продолжается с них: инструменты не вызываются второй раз.
         if (last.status !== "complete" && pass.kind === "turn") {
@@ -4261,6 +4342,8 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         await stopRequests.remember(userId, chatId, turnRequestId);
         return true;
       }
+      // Ход уже остановлен и дописывает итог, а новое сообщение его ждёт: этот «Стоп» — ходу по сообщению.
+      if (registry.isStopping(chatId) && admittingTurns.has(chatId)) stopsWhileStarting.add(chatId);
       if (registry.abort(chatId) || check !== undefined) return true;
       // Ответ уже кончился, ход переходит к поправкам: «Стоп» был для прежнего ответа, новый ход по поправкам идёт.
       if (handOffs.has(chatId)) return true;
@@ -4330,7 +4413,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
         // Запуски, начатые до остановки, доходят до реестра или срываются: их ходы тоже ждём.
         while (startingWork.size > 0) await Promise.allSettled([...startingWork]);
         // Остановленный ход сам пишет итог; не прошла конечная запись — ход помечает ответ брошенным.
-        const unfinished = await liveTurns.drain(waitForAnswersMs);
+        const [unfinished] = await Promise.all([liveTurns.drain(waitForAnswersMs), imageRetries?.drain(waitForAnswersMs)]);
         // Решения по пачкам видят остановку и кончаются без хода.
         await burstWaits.settled();
         if (unfinished > 0) {

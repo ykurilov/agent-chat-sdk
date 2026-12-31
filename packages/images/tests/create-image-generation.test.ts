@@ -1,11 +1,13 @@
 import { asSchema } from "ai";
 import type { ToolSet } from "ai";
 import { createMemoryAttachmentStorage } from "@ykurilov/agent-chat-attachments";
-import { SpendingLimitReachedError, TOOL_TIMEOUT_HINT } from "@ykurilov/agent-chat-core";
+import { RESULT_AFTER_STOP, SpendingLimitReachedError, TOOL_TIMEOUT_HINT } from "@ykurilov/agent-chat-core";
 import type { UsageRecord } from "@ykurilov/agent-chat-core";
 import { describe, expect, it, vi } from "vitest";
 import { createImageGeneration, extendImageCatalog, imageToolTimeoutMs, standardImageCatalog } from "../src/index";
 import type { CreateImageGenerationOptions, ImageProviderDescription } from "../src/index";
+import { SAVE_AFTER_STOP_MS } from "../src/image-jobs";
+import { pngBytes } from "./support/image-bytes";
 import { deferred, executeOptions, fakeRunware, hanging, json, KEY, ready } from "./support/fake-runware";
 
 const NOW = new Date("2026-10-03T10:00:00.000Z");
@@ -210,6 +212,55 @@ describe("вызов generate_images (T043, T044)", () => {
     expect(usage.map(({ costUsd }) => costUsd).sort()).toEqual([0.005, 0.006, 0.007]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(await storage.removeAllOfChat("chat-1")).toBe(1);
+  });
+
+  it("«Стоп», пока оплаченная картинка скачивается: она коротко досохраняется и остаётся на своём месте", async () => {
+    const download = deferred<Response>();
+    const runware = fakeRunware({ tasks: { 1: ready(1, 0.006), 2: hanging }, downloads: { 1: () => download.promise } });
+    const { images, usage } = setup(runware);
+    const stop = new AbortController();
+    const call = generate(images.tools(turn), { prompt: "Маяк", count: 2 }, stop.signal);
+    await vi.waitFor(() => expect(runware.fetch).toHaveBeenCalledTimes(3));
+    stop.abort();
+    download.resolve(new Response(pngBytes() as BodyInit));
+    expect(await call).toMatchObject({ создано: 1, заказано: 2, остановлено: true, картинки: [{ номер: 1 }] });
+    expect(usage.map(({ costUsd }) => costUsd).sort()).toEqual([0.005, 0.006]);
+  });
+
+  it("«Стоп» при зависшей записи расхода: итог с готовыми картинками приходит раньше срока ядра, расход дописывается потом", async () => {
+    const database = deferred<void>();
+    const written: number[] = [];
+    let held = false;
+    const runware = fakeRunware({ tasks: { 1: ready(1, 0.006), 2: hanging } });
+    const { images } = setup(runware, {
+      spending: {
+        storage: {
+          insertUsageRecord: async (record) => {
+            if (held) await database.promise;
+            written.push(record.costUsd);
+          },
+        },
+      },
+    });
+    const tools = images.tools(turn);
+    const waitMs = (tools.generate_images as unknown as Record<symbol, number>)[RESULT_AFTER_STOP]!;
+    const stop = new AbortController();
+    const call = generate(tools, { prompt: "Маяк", count: 2 }, stop.signal);
+    await vi.waitFor(() => expect(runware.fetch).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    held = true;
+    const stoppedAt = Date.now();
+    stop.abort();
+    expect(await call).toMatchObject({ создано: 1, остановлено: true, картинки: [{ номер: 1 }] });
+    expect(Date.now() - stoppedAt).toBeLessThan(waitMs - 1000);
+    expect(written).toEqual([0.006]);
+    database.resolve();
+    await vi.waitFor(() => expect(written).toEqual([0.006, 0.005]));
+  });
+
+  it("инструмент объявляет ядру, что после «Стопа» отдаст итог сам: срок длиннее досохранения", () => {
+    const hint = (setup().images.tools(turn).generate_images as unknown as Record<symbol, unknown>)[RESULT_AFTER_STOP];
+    expect(hint).toBeGreaterThan(SAVE_AFTER_STOP_MS);
   });
 
   it("«Стоп»: задача, которую провайдер уже отклонил до работы, в расход не идёт", async () => {

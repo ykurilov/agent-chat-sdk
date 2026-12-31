@@ -21,6 +21,8 @@ export interface RunningAnswerRegistry {
   /** Готов, когда ход чата дочитан до конца и убран из реестра; хода нет — готов сразу. */
   finished(chatId: string): Promise<void>;
   isRunning(chatId: string): boolean;
+  /** Ход остановлен (`abort`), но ещё дописывает итог: чат вот-вот освободится. */
+  isStopping(chatId: string): boolean;
   runningMessageId(chatId: string): string | null;
 }
 
@@ -98,6 +100,7 @@ export function createRunningAnswerRegistry(): RunningAnswerRegistry {
 
     finished: (chatId) => running.get(chatId)?.finished ?? Promise.resolve(),
     isRunning: (chatId) => running.has(chatId),
+    isStopping: (chatId) => running.get(chatId)?.controller.signal.aborted === true,
     runningMessageId: (chatId) => running.get(chatId)?.messageId ?? null,
   };
 }
