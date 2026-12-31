@@ -24,7 +24,7 @@ const awaitingProgress = {
   steps: [{ type: "text", text: "Нашёл три заметки" }],
   text: "",
   status: "awaiting_approval",
-  pendingApproval: { approvalId: "hap1", toolName: "delete_notes", title: "Удалить заметки", input: { ids: [1, 2, 3] } },
+  pendingApproval: { approvalId: "hap1", toolName: "delete_notes", title: "Удалить заметки", input: { ids: [1, 2, 3] }, fieldLabels: { ids: "Какие заметки" } },
 };
 
 const answerWith = (part: Record<string, unknown>, status = "complete"): HistoryMessage[] => [
@@ -116,7 +116,7 @@ describe("AgentChat: строка помощника", () => {
     await waitFor(() => expect(helperRow()).toBeTruthy());
     expect(helperRow().dataset.status).toBe("awaiting_approval");
     expect(helperRow().dataset.approval).toBe("requested");
-    expect(JSON.parse(helperRow().dataset.approvalAction!)).toEqual({ toolName: "delete_notes", title: "Удалить заметки", input: { ids: [1, 2, 3] } });
+    expect(JSON.parse(helperRow().dataset.approvalAction!)).toEqual({ toolName: "delete_notes", title: "Удалить заметки", input: { ids: [1, 2, 3] }, fieldLabels: { ids: "Какие заметки" } });
     expect(screen.queryByLabelText("always")).toBeNull();
     fireEvent.click(screen.getByLabelText("allow"));
     await waitFor(() => expect(server.requestsTo("approval")).toHaveLength(1));

@@ -337,6 +337,19 @@ describe("AgentChat: подтверждение действий", () => {
     expect(server.requestsTo("history")).toHaveLength(historyBefore);
   });
 
+  it("подписи полей доходят до строки вызова, в просьбе и после решения; без них — ничего", async () => {
+    const fieldLabels = { folder: "Папка" };
+    const { unmount } = renderAgentChat(fakeChatServer({ history: waiting({ toolMetadata: { fieldLabels } }) }));
+    await waitFor(() => expect(row()?.dataset.fieldLabels).toBe(JSON.stringify(fieldLabels)));
+    unmount();
+    const decided = waiting({ state: "output-available", output: "ок", approval: { id: "ap1", approved: true }, toolMetadata: { fieldLabels } });
+    const second = renderAgentChat(fakeChatServer({ history: decided }));
+    await waitFor(() => expect(row()?.dataset.fieldLabels).toBe(JSON.stringify(fieldLabels)));
+    second.unmount();
+    renderAgentChat(fakeChatServer({ history: waiting() }));
+    await waitFor(() => expect(row()?.dataset.fieldLabels).toBe(""));
+  });
+
   it("продолжение оборвалось «стопом», у вызова нет результата: вызов не висит «в пути», лента берёт правду с сервера", async () => {
     const server = fakeChatServer({ history: waiting(), resumable: true });
     renderAgentChat(server);

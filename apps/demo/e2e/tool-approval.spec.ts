@@ -15,6 +15,7 @@ test("«Разрешить»: карточка с названием и данн
 
   await expect(card(page)).toBeVisible();
   await expect(page.getByText("старое")).toBeVisible();
+  await expect(page.getByText("Папка", { exact: true })).toBeVisible();
   await expect(lastAnswer(page)).toHaveAttribute("data-status", "awaiting_approval");
   // Ход стоит, но поле ввода свободно: человек может написать, не отвечая на карточку.
   await expect(page.getByRole("button", { name: "Остановить" })).toHaveCount(0);

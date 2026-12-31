@@ -86,7 +86,7 @@ export function TandemHelperCallRow({ name, title, task, steps, text, status, ap
       {approval?.state === "requested" && (
         <div className="px-3 pb-1">
           {approvalAction ? (
-            <TandemToolApprovalCard toolName={approvalAction.toolName} title={approvalAction.title} input={approvalAction.input} approval={approval} />
+            <TandemToolApprovalCard toolName={approvalAction.toolName} title={approvalAction.title} input={approvalAction.input} fieldLabels={approvalAction.fieldLabels} approval={approval} />
           ) : (
             <TandemToolApprovalCard toolName={name} title={shownName} input={undefined} approval={approval} />
           )}

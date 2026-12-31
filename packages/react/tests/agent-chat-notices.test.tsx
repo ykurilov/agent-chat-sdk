@@ -98,6 +98,34 @@ describe("AgentChat: служебные сообщения плашками", ()
     expect(plaques()[0]!.dataset.approvalPending).toBe("false");
   });
 
+  it("просьба задачи: инструмент, его название, данные и подписи полей; после решения они остаются", async () => {
+    const approval = { ...approvalNotice.approval, title: "Удалить заметки", fieldLabels: { ids: "Какие заметки", bad: 5 } };
+    render([question, noticeMessage([{ ...approvalNotice, at: "2026-10-05T12:00:00.000Z", approval }])], [awaitingTask]);
+    const action = { toolName: "delete_notes", title: "Удалить заметки", input: { ids: [1] }, fieldLabels: { ids: "Какие заметки" } };
+    await waitFor(() => expect(plaques()[0]?.dataset.approval).toBe("requested"));
+    expect(JSON.parse(plaques()[0]!.dataset.approvalAction!)).toEqual(action);
+    fireEvent.click(screen.getByLabelText("allow"));
+    await waitFor(() => expect(plaques()[0]!.dataset.approval).toBe("allowed"));
+    expect(JSON.parse(plaques()[0]!.dataset.approvalAction!)).toEqual(action);
+  });
+
+  it("старая сохранённая просьба (без времени): действие и данные скину не уходят, вид прежний", async () => {
+    render([question, noticeMessage([approvalNotice])], [awaitingTask]);
+    await waitFor(() => expect(plaques()[0]?.dataset.approval).toBe("requested"));
+    expect(plaques()[0]!.dataset.approvalAction).toBeFalsy();
+    expect(plaques()[0]!.dataset.at).toBe("");
+  });
+
+  it("время события доходит до плашки; не время — отбрасывается", async () => {
+    render([noticeMessage([
+      { kind: "task_done", taskId: "t1", title: "Отчёт", at: "2026-10-05T12:00:00.000Z" },
+      { kind: "conversation_started", title: "Поздоровайся", at: "2026-10-05T12:01:00.000Z" },
+      { kind: "task_failed", taskId: "t2", title: "Сводка", at: "вчера" },
+    ]), answer]);
+    await waitFor(() => expect(plaques()).toHaveLength(3));
+    expect(plaques().map((plaque) => plaque.dataset.at)).toEqual(["2026-10-05T12:00:00.000Z", "2026-10-05T12:01:00.000Z", ""]);
+  });
+
   it("задача уже не ждёт подтверждения (решено раньше или фона нет) — плашка без кнопок", async () => {
     render([question, noticeMessage([approvalNotice])], [{ ...awaitingTask, status: "running" }]);
     await waitFor(() => expect(plaques()).toHaveLength(1));

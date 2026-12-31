@@ -13,6 +13,7 @@ import type { ModelSilenceLimits } from "../provider-errors/model-silence";
 import { SpendingLimitReachedError } from "../spending/spending-limits";
 import type { ChatStorage } from "../storage/chat-storage";
 import { environmentSecrets } from "../text/scrub-secrets";
+import { fieldLabelsOf, withFieldLabels } from "../tool-approval/field-labels";
 import { prepareToolApproval } from "../tool-approval/tool-approval-policy";
 import { recordSpentTokens } from "../usage/record-usage";
 import { buildModelRequest } from "../agent-run/build-model-request";
@@ -235,7 +236,7 @@ async function helperStep(input: {
   // Последний шаг помощника — без инструментов: вызов вопреки запрету не выполняется. Одобренный человеком вызов
   // выполняется до первого шага (до `prepareStep`) и отказа не получает.
   let toolsClosed = false;
-  const tools = helperOwnTools({ ...input, toolsClosed: () => toolsClosed });
+  const tools = await withFieldLabels(helperOwnTools({ ...input, toolsClosed: () => toolsClosed }));
   const approval = prepareToolApproval(tools, new Set());
   const history: AgentChatMessage[] = [{ id: TASK_MESSAGE_ID, role: "user", parts: [{ type: "text", text: input.task }] }];
   const request = await buildModelRequest({
@@ -347,7 +348,7 @@ const callsExternalContentTool = (messages: readonly ModelMessage[], tools: Tool
 const hasToolCalls = (messages: readonly ModelMessage[]): boolean =>
   messages.some((message) => message.role === "assistant" && contentOf(message).some((part) => part.type === "tool-call"));
 
-/** Запрос подтверждения последнего шага, на который ещё нет ответа; `title` — из инструмента помощника. */
+/** Запрос подтверждения последнего шага, на который ещё нет ответа; `title` и подписи полей — из инструмента помощника. */
 function pendingApprovalOf(messages: readonly ModelMessage[], tools: ToolSet | undefined): HelperPendingApproval | undefined {
   const answered = new Set<string>();
   for (const message of messages) {
@@ -361,7 +362,8 @@ function pendingApprovalOf(messages: readonly ModelMessage[], tools: ToolSet | u
   const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === request.toolCallId);
   const toolName: string = call?.toolName ?? "";
   const title = tools?.[toolName]?.title;
-  return { approvalId: request.approvalId, toolName, ...(title && { title }), input: call?.input };
+  const fieldLabels = fieldLabelsOf(tools?.[toolName]);
+  return { approvalId: request.approvalId, toolName, ...(title && { title }), input: call?.input, ...(fieldLabels && { fieldLabels }) };
 }
 
 /** Шаги и текст помощника для человека: вызовы с коротким результатом и куски текста. */

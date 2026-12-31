@@ -81,8 +81,8 @@ describe("доставка итогов (T056)", () => {
         wakeAgent: true,
         deliveryKey: `task:${first}+task:${second}`,
         notices: [
-          { kind: "task_failed", taskId: first, title: "Отчёт за март", error: "март сломался" },
-          { kind: "task_done", taskId: second, title: "Отчёт за апрель", result: "апрель готов" },
+          { kind: "task_failed", taskId: first, title: "Отчёт за март", error: "март сломался", at: iso(1) },
+          { kind: "task_done", taskId: second, title: "Отчёт за апрель", result: "апрель готов", at: iso(1) },
         ],
       },
     ]);

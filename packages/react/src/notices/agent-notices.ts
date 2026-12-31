@@ -1,6 +1,8 @@
 import type { AgentChatMessage } from "../chat-types";
+import { readFieldLabels } from "../field-labels";
 import type { NoticeLabels } from "../labels";
-import type { AgentNoticeViewKind, AgentNoticeViewProps } from "../skin-contract";
+import type { AgentNoticeViewKind, AgentNoticeViewProps, ApprovalActionView } from "../skin-contract";
+import { noticeTimeOf } from "./notice-time";
 import { pendingApprovalIdOf } from "../background-tasks/use-background-tasks";
 import type { BackgroundTask, TaskApprovalDecision, TaskDecisionState } from "../background-tasks/use-background-tasks";
 
@@ -11,7 +13,8 @@ export interface AgentNotice {
   title: string;
   result?: string;
   error?: string;
-  approval?: { approvalId: string; toolName: string; input: unknown };
+  approval?: { approvalId: string; toolName: string; title?: string; input: unknown; fieldLabels?: unknown };
+  at?: string;
 }
 
 export const AGENT_NOTICE_PART_TYPE = "data-agent-notice";
@@ -44,6 +47,7 @@ export function appNoticesOf(message: AgentChatMessage): AppNotice[] {
 export interface StaffReply {
   text: string;
   staffName?: string;
+  at?: string;
 }
 
 const STAFF_NOTICE_KIND = "staff";
@@ -53,8 +57,9 @@ export function staffRepliesOf(message: AgentChatMessage): StaffReply[] {
   return rawNoticesOf(message)
     .filter((notice) => notice.kind === STAFF_NOTICE_KIND)
     .map((notice) => {
-      const { title, staffName } = notice as { title?: unknown; staffName?: unknown };
-      return { text: typeof title === "string" ? title : "", ...(typeof staffName === "string" && staffName && { staffName }) };
+      const { title, staffName, at } = notice as { title?: unknown; staffName?: unknown; at?: unknown };
+      const time = noticeTimeOf(at);
+      return { text: typeof title === "string" ? title : "", ...(typeof staffName === "string" && staffName && { staffName }), ...(time && { at: time }) };
     });
 }
 
@@ -86,6 +91,10 @@ export function noticeViewOf(notice: AgentNotice, controls: NoticeTaskControls):
   const view: AgentNoticeViewProps = { kind: notice.kind, title: notice.kind === "conversation_started" ? "" : notice.title };
   if (notice.result) view.result = notice.result;
   if (notice.error) view.errorText = notice.error;
+  const at = noticeTimeOf(notice.at);
+  if (at) view.at = at;
+  // Без времени — просьба записана до 0.132: её вид в старых чатах прежний, по имени задачи.
+  if (at && notice.kind === "task_awaiting_approval" && notice.approval) view.approvalAction = approvalActionViewOf(notice.approval);
   if (notice.kind !== "task_awaiting_approval" || !notice.taskId) return view;
   const taskId = notice.taskId;
   const task = controls.tasks.find((item) => item.id === taskId);
@@ -107,6 +116,17 @@ export function noticeViewOf(notice: AgentNotice, controls: NoticeTaskControls):
       ...(decision?.state === "failed" && { failureText: controls.failureText }),
       canAlways: false,
     },
+  };
+}
+
+/** Что просят разрешить, для скина: одинаково у помощника и у фоновой задачи. */
+export function approvalActionViewOf(asked: { toolName: string; title?: string; input?: unknown; fieldLabels?: unknown }): ApprovalActionView {
+  const fieldLabels = readFieldLabels(asked.fieldLabels);
+  return {
+    toolName: asked.toolName,
+    ...(asked.title && { title: asked.title }),
+    ...(asked.input !== undefined && { input: asked.input }),
+    ...(fieldLabels && { fieldLabels }),
   };
 }
 

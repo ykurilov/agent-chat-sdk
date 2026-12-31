@@ -1,5 +1,9 @@
 # @ykurilov/agent-chat-diagrams
 
+## 0.132.0
+
+No changes in this release.
+
 ## 0.131.1
 
 No changes in this release.

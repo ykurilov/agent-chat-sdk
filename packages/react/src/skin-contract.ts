@@ -2,6 +2,7 @@ import type { ComposerOptions } from "./composer-options";
 import type { ComponentType, ReactElement, ReactNode, RefObject } from "react";
 import type { ComposerAttachments, MessageAttachmentsView } from "./attachments-contract";
 import type { AnswerStatus, ApprovalDecision, ErrorNoticeKind } from "./chat-types";
+import type { FieldLabels } from "./field-labels";
 import type { MediaViewerItem } from "./media-viewer/media-viewer-types";
 import type { VoiceDialogView } from "./voice-dialog";
 import type { StepIcon } from "./work-view/step-icons";
@@ -30,6 +31,14 @@ export type ToolApprovalView =
     }
   | { state: "allowed" | "always" | "denied" };
 
+/** Что просят разрешить: инструмент, его `title` и входные данные. `fieldLabels` (версия 44) — названия полей `input`. */
+export interface ApprovalActionView {
+  toolName: string;
+  title?: string;
+  input?: unknown;
+  fieldLabels?: FieldLabels;
+}
+
 /** Состояние помощника в строке вызова (версия 18). `background` — помощник ушёл в фон, итог придёт служебным сообщением. */
 export type HelperCallStatus = "running" | "awaiting_approval" | "done" | "failed" | "background";
 
@@ -54,7 +63,7 @@ export interface HelperCallView {
   status: HelperCallStatus;
   approval?: ToolApprovalView;
   /** Что помощник хочет сделать, пока ждёт решения: его инструмент, `title` инструмента и входные данные. */
-  approvalAction?: { toolName: string; title?: string; input?: unknown };
+  approvalAction?: ApprovalActionView;
   errorText?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -95,6 +104,13 @@ export interface AgentNoticeViewProps {
   result?: string;
   errorText?: string;
   approval?: ToolApprovalView;
+  /**
+   * Версия 44: что задача просит разрешить. Есть у `task_awaiting_approval` и до, и после решения. Нет — просьба
+   * записана до этой версии: показать её по `title` задачи.
+   */
+  approvalAction?: ApprovalActionView;
+  /** Версия 44: когда это случилось, ISO 8601; готовая надпись — `noticeTimeText`. Нет — сообщение записано старым сервером. */
+  at?: string;
 }
 
 /** Мессенджер, из которого создан чат (версия 18: пометка в списке чатов, `ChatListItem.origin`). */
@@ -354,10 +370,12 @@ export interface StaffMessageView {
   text: string;
   /** Имя сотрудника («Ольга»); нет — подписать просто «сотрудник». */
   staffName?: string;
+  /** Версия 44: когда сотрудник ответил, ISO 8601. Нет — реплика записана старым сервером. */
+  at?: string;
 }
 
 /**
- * Договор скина, версия 43: необязательные UserMessage.branches и AgentMessage.branches — данные переключателя веток (`BranchesView`) рядом с готовым `branchSwitcher`; docs/skin-v43.md. Версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
+ * Договор скина, версия 44: необязательные ToolCallRow.fieldLabels и HelperCallView.approvalAction.fieldLabels — названия полей входа для человека, AgentNoticeView.approvalAction — что просит разрешить фоновая задача, AgentNoticeView.at и StaffMessage.at — время события; docs/skin-v44.md. Версия 43: необязательные UserMessage.branches и AgentMessage.branches — данные переключателя веток (`BranchesView`) рядом с готовым `branchSwitcher`; docs/skin-v43.md. Версия 42: необязательное AgentMessage.stepWaiting — новый шаг идущего ответа пока молчит, показать живую строку ожидания со временем от начала шага (`useThinkingStatus(true, { from: "step" })`); docs/skin-v42.md. Версия 41: необязательное AgentMessage.fallbackModel — ответила запасная модель (основная не ответила); docs/skin-v41.md. Версия 40: необязательное AgentMessage.timedOut — ответ закрыл общий срок хода, а не «Стоп» человека; docs/skin-v40.md. Версия 39: необязательное ComposerAttachmentItem.onRetry — «Повторить» у сорвавшейся загрузки файла; docs/skin-v39.md. Версия 38: надпись agentPanelCloseText — видимая подпись кнопки закрытия панели на телефоне; docs/skin-v38.md. Версия 37: необязательные AgentMessage.continued и AgentMessage.followsPrevious — ответ продолжается следующим или продолжает прошлый (между ними невидимое служебное сообщение), и ToolCallGroup — одинаковые законченные вызовы подряд одной строкой «… ×N»; docs/skin-v37.md. Версия 36: необязательное ComposerAttachmentItem.progress — прогресс загрузки файла в поле ввода; docs/skin-v36.md. Версия 35: необязательное Composer.pendingSend — «Отправить», нажатое во время загрузки файлов, ждёт её конца; docs/skin-v35.md. Версия 34: необязательное AgentMessage.emptyText — строка вместо ответа без текста; docs/skin-v34.md. Версия 33: необязательное spokenAnswer — текст ответа для диктора; docs/skin-v33.md. Версия 32: необязательный AnswerTextEditor для штатной правки ответа; docs/skin-v32.md. Версия 31: необязательные Layout.header и Layout.completion. Версия 30: необязательный Layout.empty. Версия 29: необязательные Composer.options, AgentMessage.modelDetails и WorkSteps.live.completed.
  * Скины 28 работают без правок. В версии 28 добавились только необязательные значки шагов и заголовки раздумий:
  * `WorkStepsView.live.icon`, `WorkStepsView.done.items`, `icons`, `moreIcons` и `Reasoning.title`, docs/skin-v28.md;
  * скин версии 27 работает без правок: шаги без значков, раздумья — «Думал N сек».
@@ -620,6 +638,8 @@ export interface ChatSkin {
     state: ToolCallState;
     /** Вход вызова; пока модель его пишет — частичный. */
     input?: unknown;
+    /** Версия 44: названия полей `input` для человека (`fieldNameOf(ключ, fieldLabels)`); есть у вызовов с подтверждением. */
+    fieldLabels?: FieldLabels;
     output?: unknown;
     errorText?: string;
     /** Результат вызова исправил человек (версия 15, необязательное): показать отметку `labels.toolOutputEdited`. */

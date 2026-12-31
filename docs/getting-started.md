@@ -837,7 +837,7 @@ const skin = { ...oduvanchikSkin, ToolCallRow: MyToolCallRow };
 То же у `Reasoning` (рассуждения агента).
 
 Какие данные получает каждый компонент — в типе `ChatSkin` (`packages/react/src/skin-contract.ts`) и в описаниях
-последних версий договора ([версия 43](./skin-v43.md), [42](./skin-v42.md), [41](./skin-v41.md), [40](./skin-v40.md), [28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
+последних версий договора ([версия 44](./skin-v44.md), [43](./skin-v43.md), [42](./skin-v42.md), [41](./skin-v41.md), [40](./skin-v40.md), [28](./skin-v28.md), [27](./skin-v27.md), [26](./skin-v26.md), [25](./skin-v25.md), [24](./skin-v24.md), [23](./skin-v23.md), [22](./skin-v22.md), [21](./skin-v21.md), [20](./skin-v20.md), [19](./skin-v19.md), [18](./skin-v18.md)); `Composer.voice` появился в версии 5 ([contracts/voice.md](contracts/voice-input/voice.md)); `BranchSwitcher`, `MessageEditor` и свойства сообщений для веток — в версии 6 ([contracts/branches-and-edit.md](contracts/branches-and-edit/branches-and-edit.md)); `ChatWorkspace` и `ChatList` — в версии 7 (раздел «Список чатов»); `CompactionDivider` появился в версии 4 —
 [contracts/compaction-and-search.md](contracts/compaction-and-search/compaction-and-search.md). Свой `Composer` получает `modelChoice`
 (меню моделей и уровни рассуждений); если он его не рисует, выбора модели в чате нет.
 Живой пример — `apps/demo/src/custom-tool-call-row.tsx` и переключатель «Свой ToolCallRow» в демо.
@@ -1325,10 +1325,13 @@ const clearNotes = tool({
   description: "Безвозвратно очищает заметки в папке.",
   inputSchema: z.object({ folder: z.string() }),
   needsApproval: true, // или функция от входных данных: ({ folder }) => folder !== "черновики"
+  metadata: { fieldLabels: { folder: "Папка" } }, // названия полей в карточке; без них видны ключи: folder
   execute: async ({ folder }) => clearFolder(folder),
 });
 ```
 
+- Название поля можно задать и в схеме: `z.string().meta({ title: "Папка" })`. Такой `title` — часть схемы и уходит модели, а `fieldLabels` модель не видит. Заданы оба — берётся `fieldLabels`.
+  Работают только поля верхнего уровня. `description` на экран не идёт: это указание модели. Названия одинаковы в чате, у помощника и у фоновой задачи.
 - Ждать можно сколько угодно: состояние лежит на сервере, переживает перезагрузку страницы и перезапуск сервера, ответить можно с любого устройства.
 - «Разрешить» — инструмент выполняется, ответ дописывается в то же сообщение. «Отклонить» — модель получает «пользователь отклонил» и продолжает без него.
   «Всегда в этом чате» разрешает этот инструмент до конца чата (в других чатах спросят снова). Кнопка есть только у `needsApproval: true`;
@@ -1338,7 +1341,7 @@ const clearNotes = tool({
 - Пока идёт ожидание, поле ввода свободно; «Повторить» для такого ответа не показывается.
 - Кэш модели не страдает: инструкция и набор инструментов не меняются, решение попадает в конец запроса.
 - Свой адрес: `POST /:chatId/approvals/:approvalId` с телом `{ "decision": "allow" | "deny" | "always" }` ([contracts/approvals.md](contracts/tool-approval/approvals.md)).
-- Со своим скином: `ToolCallRow` получает необязательные `title` и `approval` — договор скина версии 9 (`canAlways` — показывать ли «Всегда», `failureText` — причина отказа). Нет `approval` — обычная строка вызова.
+- Со своим скином: `ToolCallRow` получает необязательные `title` и `approval` — договор скина версии 9 (`canAlways` — показывать ли «Всегда», `failureText` — причина отказа). Нет `approval` — обычная строка вызова. Названия полей — `fieldLabels`, [договор 44](skin-v44.md).
 - Со своим хранилищем: реализуйте `updateAwaitingMessage` и `getMessage` (их проверяет `describeChatStorageContract`). Схема базы не меняется.
 - Пример — `apps/demo` (инструмент `clear_notes`, сценарии `apps/demo/e2e/tool-approval.spec.ts`).
 ## Виджеты, схемы, картинки и видео в ответах агента (по желанию)

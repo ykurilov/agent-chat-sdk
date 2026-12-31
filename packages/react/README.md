@@ -29,6 +29,8 @@ import { AgentChat, ChatLabelsProvider, russianLabels } from "@ykurilov/agent-ch
   готовит вызов): время — от последнего изменения ответа. Пока идёт вызов, ждёт человек или пишется раздумье — строки нет.
 - Варианты сообщения данными (договор v43, [docs/skin-v43.md](../../docs/skin-v43.md)): `UserMessage.branches` и `AgentMessage.branches` —
   `{ position, count, onPrevious?, onNext? }` рядом с готовым `branchSwitcher`, для скина, чья деталь рисует стрелки сама.
+- Договор v44 ([docs/skin-v44.md](../../docs/skin-v44.md)): `fieldLabels` — названия полей действия (`fieldNameOf`),
+  `AgentNotice.approvalAction` — что просит разрешить фоновая задача, `at` у `AgentNotice` и `StaffMessage` — время события (`noticeTimeText`).
 - Выбор модели: `AgentChat` сам грузит список (`GET …/models`) и передаёт скину `Composer` свойство `modelChoice`
   (меню провайдеров и моделей, уровни рассуждений). Сохраняет выбор `PUT …/:id/model`. Отдельно — хук `useModelChoice`.
 - `voice` — голосовой ввод из `@ykurilov/agent-chat-voice`; без него кнопки микрофона нет. Скину `Composer` уходит `voice`

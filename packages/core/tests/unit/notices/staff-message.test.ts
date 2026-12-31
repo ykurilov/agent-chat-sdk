@@ -47,7 +47,7 @@ describe("068: appendStaffMessage — реплика сотрудника", () =
     const last = messages.at(-1)!;
     expect(last.role).toBe("user");
     expect(last.parts).toEqual([
-      expect.objectContaining({ type: "data-agent-notice", data: expect.objectContaining({ notices: [{ kind: "staff", title: STAFF_TEXT, staffName: "Ольга" }] }) }),
+      expect.objectContaining({ type: "data-agent-notice", data: expect.objectContaining({ notices: [{ kind: "staff", title: STAFF_TEXT, staffName: "Ольга", at: expect.any(String) }] }) }),
     ]);
   });
 

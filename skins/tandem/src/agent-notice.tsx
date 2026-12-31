@@ -1,5 +1,5 @@
 import type { AgentNoticeViewKind, ChatSkin } from "@ykurilov/agent-chat-react";
-import { useChatLabels } from "@ykurilov/agent-chat-react";
+import { noticeTimeText, useChatLabels } from "@ykurilov/agent-chat-react";
 import { Info } from "lucide-react";
 import type { ComponentProps } from "react";
 import { TandemToolApprovalCard } from "./tool-approval-card";
@@ -11,7 +11,7 @@ type Labels = ReturnType<typeof useChatLabels>;
  * Служебное сообщение в ленте — спокойная плашка, а не пузырь человека: что случилось, с какой задачей, итог или ошибка.
  * Итог и ошибка — только текстом. Задача ждёт решения — та же карточка подтверждения, что у инструмента.
  */
-export function TandemAgentNotice({ kind, title, result, errorText, approval }: AgentNoticeProps) {
+export function TandemAgentNotice({ kind, title, result, errorText, approval, approvalAction, at }: AgentNoticeProps) {
   const labels = useChatLabels();
   const decisionMark = approval && approval.state !== "requested" ? (approval.state === "denied" ? labels.approvalDeniedMark : approval.state === "always" ? labels.approvalAlwaysMark : labels.approvalAllowedMark) : "";
   return (
@@ -21,10 +21,16 @@ export function TandemAgentNotice({ kind, title, result, errorText, approval }: 
         <span className="text-[var(--foreground-muted)]">{capitalized(kindLabel(kind, labels))}</span>
         {title && <span className="min-w-0 break-words font-medium text-[var(--foreground)]">{title}</span>}
         {decisionMark && <span className="text-[var(--foreground-muted)]">· {decisionMark}</span>}
+        {/* Пояс сервера при первой отрисовке может отличаться от пояса человека. */}
+        {at && (
+          <time dateTime={at} suppressHydrationWarning className="ml-auto shrink-0 tabular-nums text-[var(--foreground-subtle)]">
+            {noticeTimeText(at, { locale: labels.locale })}
+          </time>
+        )}
       </p>
       {result && <p className="mt-1.5 whitespace-pre-wrap break-words text-[var(--foreground)]">{result}</p>}
       {errorText && <p className="mt-1.5 whitespace-pre-wrap break-words text-[var(--destructive-text)]">{errorText}</p>}
-      {approval?.state === "requested" && <TandemToolApprovalCard toolName={title} title={title} input={undefined} approval={approval} />}
+      {approval?.state === "requested" && <TandemToolApprovalCard {...(approvalAction ?? { toolName: title })} approval={approval} />}
     </div>
   );
 }

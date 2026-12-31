@@ -87,7 +87,7 @@ export function OduvanchikHelperCallRow({ name, title, task, steps, text, status
       {approval?.state === "requested" && (
         <div className="px-3 pb-1">
           {approvalAction ? (
-            <OduvanchikToolApprovalCard toolName={approvalAction.toolName} title={approvalAction.title} input={approvalAction.input} approval={approval} />
+            <OduvanchikToolApprovalCard toolName={approvalAction.toolName} title={approvalAction.title} input={approvalAction.input} fieldLabels={approvalAction.fieldLabels} approval={approval} />
           ) : (
             <OduvanchikToolApprovalCard toolName={name} title={shownName} input={undefined} approval={approval} />
           )}

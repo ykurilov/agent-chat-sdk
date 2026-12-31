@@ -41,6 +41,7 @@ export type {
   RunHelperResult,
 } from "./helpers/helper-types";
 export { runHelper } from "./helpers/run-helper";
+export type { FieldLabels } from "./tool-approval/field-labels";
 export { AGENT_NOTICE_PART_TYPE } from "./notices/agent-notice";
 export type { AgentNotice, AgentNoticeKind, AppendStaffMessageInput, DeliverNotices, DeliverNoticesInput, DeliverNoticesResult } from "./notices/agent-notice";
 export { MAX_SERVER_TURNS_IN_ROW } from "./notices/deliver-notices";

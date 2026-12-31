@@ -48,8 +48,8 @@ export const stubWorkSkin: ChatSkin = {
       {onCancel && <button type="button" aria-label={`отменить ${id}`} onClick={onCancel} />}
     </div>
   ),
-  AgentNoticeView: ({ kind, title, result, errorText, approval }) => (
-    <div data-kind="notice" data-notice={kind} data-title={title} data-result={result ?? ""} data-error={errorText ?? ""} {...approvalAttributes(approval)}>
+  AgentNoticeView: ({ kind, title, result, errorText, approval, approvalAction, at }) => (
+    <div data-at={at ?? ""} data-approval-action={approvalAction ? JSON.stringify(approvalAction) : ""} data-kind="notice" data-notice={kind} data-title={title} data-result={result ?? ""} data-error={errorText ?? ""} {...approvalAttributes(approval)}>
       <ApprovalButtons approval={approval} />
     </div>
   ),

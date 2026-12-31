@@ -53,6 +53,14 @@ export function helperPendingApproval(part: MessagePart): HelperPendingApproval 
   return output?.status === "awaiting_approval" && output.resume && !output.resume.decision ? output.pendingApproval : undefined;
 }
 
+/** Для запроса к модели: просьба помощника без названий полей — они для человека. Нечего убирать — та же часть. */
+export function withoutHelperFieldLabels(part: MessagePart): MessagePart {
+  const output = outputOf(part);
+  if (!output?.pendingApproval?.fieldLabels) return part;
+  const { fieldLabels: _labels, ...pendingApproval } = output.pendingApproval;
+  return { ...part, output: { ...output, pendingApproval } } as MessagePart;
+}
+
 /** Часть с отмеченным решением: помощник «работает» до продолжения хода, запрос снят. */
 export function recordHelperDecision(part: MessagePart, decision: HelperDecision): MessagePart {
   const { pendingApproval: _pending, resume, ...rest } = outputOf(part)!;

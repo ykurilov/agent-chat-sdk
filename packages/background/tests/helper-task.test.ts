@@ -91,7 +91,7 @@ describe("фоновый помощник (T054)", () => {
     calls[0]!.finish({ status: "done", text: "Цены: 100 и 200" });
     await settle();
     expect(await store.get("anna", taskId)).toMatchObject({ status: "done", result: "Цены: 100 и 200", deliveredAt: iso(0) });
-    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_done", taskId, title: "Найди цены", result: "Цены: 100 и 200" }]);
+    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_done", taskId, title: "Найди цены", result: "Цены: 100 и 200", at: iso(0) }]);
   });
 
   it("помощник не справился — failed с его текстом", async () => {
@@ -140,7 +140,7 @@ describe("фоновый помощник (T054)", () => {
 });
 
 describe("пауза фонового помощника (T055)", () => {
-  const pending = { approvalId: "approval-1", toolName: "send_email", title: "Отправить письмо", input: { to: "boss@example.com" } };
+  const pending = { approvalId: "approval-1", toolName: "send_email", title: "Отправить письмо", input: { to: "boss@example.com" }, fieldLabels: { to: "Кому" } };
 
   async function paused(maxRunningPerUser?: number) {
     const context = setup(memoryTaskStore(), maxRunningPerUser);
@@ -162,11 +162,26 @@ describe("пауза фонового помощника (T055)", () => {
         chatId: "chat-1",
         wakeAgent: false,
         deliveryKey: `task:${taskId}:approval:approval-1`,
-        notices: [{ kind: "task_awaiting_approval", taskId, title: "Найди цены", approval: { approvalId: "approval-1", toolName: "send_email", input: { to: "boss@example.com" } } }],
+        notices: [{ kind: "task_awaiting_approval", taskId, title: "Найди цены", at: iso(0), approval: { approvalId: "approval-1", toolName: "send_email", title: "Отправить письмо", input: { to: "boss@example.com" }, fieldLabels: { to: "Кому" } } }],
       },
     ]);
     expect(await store.get("anna", taskId)).toMatchObject({ status: "awaiting_approval", helperMessages: [message(1)], deliveredAt: iso(0) });
     expect(await store.countActive("anna")).toBe(0);
+  });
+
+  it("чат был занят, когда помощник спросил: у плашки время вопроса, а не доставки", async () => {
+    const { background, port, calls } = setup();
+    await callTool(background.tools(toolsModel()), "helper_researcher", { task: "Найди цены" });
+    await settle();
+    port.chatState.set("chat-1", "busy");
+    await calls[0]!.onStep({ messages: [message(1)], progress: progress("awaiting_approval", "", { pendingApproval: pending }) });
+    calls[0]!.finish({ status: "awaiting_approval", text: "" });
+    await settle();
+    port.chatState.set("chat-1", "free");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(port.delivered[0]!.notices[0]).toMatchObject({ kind: "task_awaiting_approval", at: iso(0) });
+    await background.flush();
   });
 
   it("answerApproval: шаги с ответом человека, задача продолжается и доставляется", async () => {

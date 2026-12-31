@@ -3638,7 +3638,7 @@ export function createChatService(input: ChatServiceOptions): ChatService {
                 chatId,
                 parentId: branch.at(-1)?.id ?? null,
                 role: "user",
-                parts: noticeMessageParts(request),
+                parts: noticeMessageParts(request, now()),
               });
             if (!unanswered) {
               // После проверок приложения (`beforeTurn`) — под тем поколением аренды, что взято на доставку.

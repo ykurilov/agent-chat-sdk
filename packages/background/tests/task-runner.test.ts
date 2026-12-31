@@ -72,7 +72,7 @@ describe("бегунок задач (T052)", () => {
         chatId: "chat-1",
         wakeAgent: true,
         deliveryKey: `task:${taskId}`,
-        notices: [{ kind: "task_done", taskId, title: "Отчёт за март", result: '{"rows":3,"total":"1 200 ₽"}' }],
+        notices: [{ kind: "task_done", taskId, title: "Отчёт за март", result: '{"rows":3,"total":"1 200 ₽"}', at: iso(5_000) }],
       },
     ]);
     expect(port.emitted.filter((event) => event.type === "tasks-changed").length).toBeGreaterThanOrEqual(2);
@@ -95,7 +95,7 @@ describe("бегунок задач (T052)", () => {
     runs[0]!.reject(new Error("база отчётов недоступна"));
     await settle();
     expect(await store.get("anna", taskId)).toMatchObject({ status: "failed", error: "база отчётов недоступна" });
-    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_failed", taskId, title: "Отчёт за март", error: "база отчётов недоступна" }]);
+    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_failed", taskId, title: "Отчёт за март", error: "база отчётов недоступна", at: iso(0) }]);
   });
 
   it("таймаут инструмента — сигнал отмены, timed_out и служебное сообщение", async () => {
@@ -180,7 +180,7 @@ describe("восстановление после сбоя (T053)", () => {
     expect(runs).toHaveLength(0);
     expect(await store.get("anna", stale.id)).toMatchObject({ status: "interrupted", finishedAt: iso(0), deliveredAt: iso(0) });
     expect(port.delivered).toEqual([
-      { ownerId: "anna", chatId: stale.chatId, wakeAgent: true, deliveryKey: `task:${stale.id}`, notices: [{ kind: "task_interrupted", taskId: stale.id, title: stale.title }] },
+      { ownerId: "anna", chatId: stale.chatId, wakeAgent: true, deliveryKey: `task:${stale.id}`, notices: [{ kind: "task_interrupted", taskId: stale.id, title: stale.title, at: iso(0) }] },
     ]);
     await background.flush();
   });
@@ -231,7 +231,7 @@ describe("восстановление после сбоя (T053)", () => {
     const { background, port } = setup({ store });
     await background.recover();
     await settle();
-    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_failed", taskId: finished.id, title: finished.title, error: "сбой" }]);
+    expect(port.delivered[0]!.notices).toEqual([{ kind: "task_failed", taskId: finished.id, title: finished.title, error: "сбой", at: iso(-5_000) }]);
     expect(await store.get("anna", finished.id)).toMatchObject({ status: "failed", deliveredAt: iso(0) });
     await background.flush();
   });

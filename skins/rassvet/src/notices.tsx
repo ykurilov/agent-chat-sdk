@@ -1,10 +1,10 @@
-import type { AgentNoticeViewProps, ChatSkin, ErrorNoticeKind, StaffMessageView, TaskCardView } from "@ykurilov/agent-chat-react";
+import type { AgentNoticeViewProps, ApprovalActionView, ChatSkin, ErrorNoticeKind, StaffMessageView, TaskCardView } from "@ykurilov/agent-chat-react";
 import { useChatLabels } from "@ykurilov/agent-chat-react";
 import { AgentNotice, Button, ReplyFailure, ReplyText, RoomLine, TalkLine } from "@ykurilov/rassvet";
-import type { ReplyFailureProps } from "@ykurilov/rassvet";
+import type { ActionDetail, ReplyFailureProps } from "@ykurilov/rassvet";
 import type { ComponentProps } from "react";
 import { Disclosure } from "./disclosure";
-import { approvalAnswerOf } from "./tool-approval";
+import { actionDetailsOf, approvalAnswerOf } from "./tool-approval";
 
 const failureKinds: Record<ErrorNoticeKind, ReplyFailureProps["kind"]> = {
   overloaded: "overload",
@@ -106,11 +106,21 @@ const finishedTaskNotices = {
   task_timed_out: "taskTimedOut",
 } as const;
 
-/** Служебное сообщение о фоновой задаче и «агент написал первым»: деталь `AgentNotice` пакета. */
-export function RassvetAgentNotice({ kind, title, result, errorText, approval }: AgentNoticeViewProps) {
+/**
+ * Служебное сообщение о фоновой задаче и «агент написал первым»: деталь `AgentNotice` пакета. Время (`at` договора)
+ * деталь пока не принимает, поэтому его не видно.
+ */
+export function RassvetAgentNotice({ kind, title, result, errorText, approval, approvalAction }: AgentNoticeViewProps) {
+  const labels = useChatLabels();
   if (kind === "conversation_started") return <AgentNotice about="agentFirst" {...(title && { title })} />;
-  if (kind === "task_awaiting_approval") return <AgentNotice about="taskWaits" title={title} {...(approval && { approval: approvalAnswerOf(approval) })} />;
+  if (kind === "task_awaiting_approval") return <AgentNotice about="taskWaits" title={title} {...(approval && { approval: approvalAnswerOf(approval, askedDetails(approvalAction, labels)) })} />;
   return <AgentNotice about={finishedTaskNotices[kind]} title={title} {...(result && { text: result })} {...(errorText && { why: errorText })} />;
+}
+
+/** Заголовок плашки — имя задачи, поэтому само действие стоит первой строкой данных, без подписи. */
+function askedDetails(action: ApprovalActionView | undefined, labels: ReturnType<typeof useChatLabels>): ActionDetail[] {
+  if (!action) return [];
+  return [{ value: action.title?.trim() || labels.approvalRequested(action.toolName) }, ...actionDetailsOf(action.input, action.fieldLabels)];
 }
 
 const finishedTask = (status: TaskCardView["status"]) => !["queued", "running", "awaiting_approval"].includes(status);

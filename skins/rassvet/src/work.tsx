@@ -86,11 +86,11 @@ function PlainCall({ toolName, title, state, input, output, errorText, open, onO
   );
 }
 
-function ApprovedCall({ approval, toolName, title, state, input, output, errorText, open, onOpenChange, outputEdited }: CallProps & { approval: NonNullable<ToolCallRowProps["approval"]> }) {
+function ApprovedCall({ approval, toolName, title, state, input, fieldLabels, output, errorText, open, onOpenChange, outputEdited }: CallProps & { approval: NonNullable<ToolCallRowProps["approval"]> }) {
   const labels = useChatLabels();
   const shownName = title?.trim() || toolName;
   const carriedOut = approval.state === "allowed" || approval.state === "always";
-  const details = actionDetailsOf(input);
+  const details = actionDetailsOf(input, fieldLabels);
   // Без данных решённая строка не раскрывается, а результат виден только под раскрытой.
   if (carriedOut && details.length === 0) details.push({ value: callText(toolName, undefined), code: true });
   return (
@@ -184,7 +184,7 @@ export function RassvetHelperCallRow({ name, title, task, steps, text, status, a
         {errorText && <p className="rassvet-fault">{errorText}</p>}
       </Disclosure>
       {approval?.state === "requested" && (
-        <AgentApproval {...(approvalAction ? approvalNameOf(approvalAction.toolName, approvalAction.title) : approvalNameOf(name, title))} {...approvalAnswerOf(approval, actionDetailsOf(approvalAction?.input))} />
+        <AgentApproval {...(approvalAction ? approvalNameOf(approvalAction.toolName, approvalAction.title) : approvalNameOf(name, title))} {...approvalAnswerOf(approval, actionDetailsOf(approvalAction?.input, approvalAction?.fieldLabels))} />
       )}
     </div>
   );

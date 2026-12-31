@@ -1,5 +1,5 @@
-import type { ToolApprovalView } from "@ykurilov/agent-chat-react";
-import { useChatLabels } from "@ykurilov/agent-chat-react";
+import type { FieldLabels, ToolApprovalView } from "@ykurilov/agent-chat-react";
+import { fieldNameOf, useChatLabels } from "@ykurilov/agent-chat-react";
 import type { ActionDetail, ApprovalAnswer } from "@ykurilov/rassvet";
 
 /** Просьба или решение SDK → свойства детали `AgentApproval`; их же берёт плашка `AgentNotice` у фоновой задачи. */
@@ -20,11 +20,11 @@ export function approvalNameOf(toolName: string, title: string | undefined): { a
   return { action: toolName, ...(ready && { title: ready }) };
 }
 
-/** Данные действия: поле объекта — строка с именем, остальное — одно данное без имени. Не текст показывается кодом. */
-export function actionDetailsOf(input: unknown): ActionDetail[] {
+/** Данные действия: поле объекта — строка с названием (нет его — с ключом), остальное — одно данное без имени. Не текст показывается кодом. */
+export function actionDetailsOf(input: unknown, fieldLabels?: FieldLabels): ActionDetail[] {
   if (input === undefined || input === null) return [];
   if (typeof input !== "object" || Array.isArray(input)) return [detailOf(input)];
-  return Object.entries(input).map(([name, value]) => ({ name, ...detailOf(value) }));
+  return Object.entries(input).map(([field, value]) => ({ name: fieldNameOf(field, fieldLabels), ...detailOf(value) }));
 }
 
 const detailOf = (value: unknown): ActionDetail => (typeof value === "string" ? { value } : { value: JSON.stringify(value, null, 2) ?? "", code: true });

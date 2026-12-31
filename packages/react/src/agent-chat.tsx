@@ -17,6 +17,8 @@ import type { EditErrorKind } from "./labels";
 import { useFeedAnnouncement } from "./feed-announcement";
 import { isLiveTask, taskElapsedMs, useBackgroundTasks } from "./background-tasks/use-background-tasks";
 import { customErrorText, useChatLabels } from "./labels";
+import { readFieldLabels } from "./field-labels";
+import type { FieldLabels } from "./field-labels";
 import { agentNoticesOf, appNoticesOf, isAgentNoticePart, noticesAsText, noticeViewOf, staffRepliesOf } from "./notices/agent-notices";
 import type { AppNotice, NoticeTaskControls, StaffReply } from "./notices/agent-notices";
 import type { ChatLabels, ResolvedChatLabels } from "./labels";
@@ -1022,7 +1024,7 @@ function StaffReplies({ skin, replies, label }: { skin: ChatSkin; replies: Staff
     <>
       {replies.map((reply, index) =>
         View ? (
-          <View key={index} text={reply.text} {...(reply.staffName && { staffName: reply.staffName })} />
+          <View key={index} text={reply.text} {...(reply.staffName && { staffName: reply.staffName })} {...(reply.at && { at: reply.at })} />
         ) : (
           <skin.AgentMessage key={index} status="complete" empty={false} onCopy={() => void navigator.clipboard?.writeText(reply.text)}>
             <skin.AgentText markdown={`**${label(reply.staffName)}:** ${reply.text}`} streaming={false} />
@@ -1397,6 +1399,7 @@ const AgentAnswer = memo(function AgentAnswer({
           {...(hasTitle(part) && { title: part.title })}
           {...withoutPendingApproval(approvalProps(part, { onApproval, approvalPendingId, waitingForTurn: approvalWaitingForTurn, approvalFailure, labels }), chatClosed)}
           {...(part.input !== undefined && { input: part.input })}
+          {...fieldLabelsProps(part)}
           {...(part.state === "output-available" && { output: part.output })}
           {...(part.state === "output-error" && { errorText: part.errorText })}
           {...(editMark?.editedToolCallIds.includes(part.toolCallId) && { outputEdited: true })}
@@ -1788,6 +1791,12 @@ function withoutPendingApproval<View extends { approval?: { state: string }; app
   if (!chatClosed || view.approval?.state !== "requested") return view;
   const { approval: _approval, approvalAction: _action, ...rest } = view;
   return rest as View;
+}
+
+/** Подписи полей входа: сервер кладёт их в пометки вызова. */
+function fieldLabelsProps(part: ToolUIPart | DynamicToolUIPart): { fieldLabels?: FieldLabels } {
+  const fieldLabels = readFieldLabels((part as { toolMetadata?: { fieldLabels?: unknown } }).toolMetadata?.fieldLabels);
+  return fieldLabels ? { fieldLabels } : {};
 }
 
 /** Запрос подтверждения и его итог для строки вызова; у вызова без подтверждения свойства нет. */

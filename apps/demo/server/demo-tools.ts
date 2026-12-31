@@ -55,6 +55,7 @@ export function createDemoTools(now: () => Date = () => new Date()): ToolSet {
       description: "Безвозвратно очищает заметки в папке. Перед выполнением человек подтверждает действие.",
       inputSchema: z.object({ folder: z.string().describe("Название папки с заметками") }),
       needsApproval: true,
+      metadata: { fieldLabels: { folder: "Папка" } },
       execute: async ({ folder }) => `Заметки в папке «${folder}» очищены.`,
     }),
     // Долгий инструмент: пока он идёт, человек успевает послать поправку (фича 034).

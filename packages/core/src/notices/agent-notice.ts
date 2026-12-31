@@ -1,3 +1,4 @@
+import type { FieldLabels } from "../tool-approval/field-labels";
 import type { AgentChannel, FinalAnswerStatus, GroupTurn, StoredMessage, UsageSource } from "../conversation/types";
 
 /** Что случилось с задачей или разговором. */
@@ -38,7 +39,16 @@ export interface AgentNotice {
   /** Уже обрезан пределом результата инструмента. */
   result?: string;
   error?: string;
-  approval?: { approvalId: string; toolName: string; input: unknown };
+  /**
+   * Есть у `task_awaiting_approval`: что задача просит разрешить. `title` и `fieldLabels` (с 0.132) — название действия
+   * и полей `input` для человека; модели они не уходят.
+   */
+  approval?: { approvalId: string; toolName: string; title?: string; input: unknown; fieldLabels?: FieldLabels };
+  /**
+   * Когда это случилось, ISO 8601 (с 0.132). Не задано — служба ставит время записи в чат. Хранится в истории, модели не
+   * уходит. Нет — сообщение записано прежней версией.
+   */
+  at?: string;
   /** В итоге может быть чужой текст (помощник вызывал инструмент с пометкой `externalContent`). Нет — не было. */
   externalContent?: true;
   /** У `task_*` (с 0.111): задачу запустило приложение (`background.start`), а не модель. Нет — запустила модель. */

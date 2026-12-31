@@ -1,6 +1,7 @@
 import type { ModelMessage } from "ai";
 import type { AgentToolsModel, AgentToolsSource } from "../agent-run/run-agent-turn";
 import type { ModelChoice } from "../models/model-choice";
+import type { FieldLabels } from "../tool-approval/field-labels";
 
 /**
  * Помощник: узкий агент со своей инструкцией, моделью и инструментами. Вход — одно задание. Для основного агента это
@@ -32,6 +33,10 @@ export interface HelperPendingApproval {
   /** `title` инструмента: что помощник хочет сделать, понятными словами; нет — экран показывает `toolName`. */
   title?: string;
   input: unknown;
+  /** Названия полей `input` для человека (с 0.132): `metadata.fieldLabels` инструмента и `title` свойств схемы. */
+  fieldLabels?: FieldLabels;
+  /** Когда фоновый помощник спросил, ISO 8601 (с 0.132); ставит пакет фона. */
+  askedAt?: string;
 }
 
 /** Промежуточный и итоговый результат `helper_<имя>`: человек видит всё, модель — только `text`. */

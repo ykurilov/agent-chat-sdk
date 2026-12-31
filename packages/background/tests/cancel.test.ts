@@ -35,7 +35,7 @@ describe("отмена человеком и удаление чата (T058)", 
     expect(runs[0]!.context.signal.aborted).toBe(true);
     await settle();
     expect(port.delivered).toEqual([
-      { ownerId: "anna", chatId: "chat-1", wakeAgent: false, deliveryKey: `task:${taskId}`, notices: [{ kind: "task_canceled", taskId, title: "Отчёт за март" }] },
+      { ownerId: "anna", chatId: "chat-1", wakeAgent: false, deliveryKey: `task:${taskId}`, notices: [{ kind: "task_canceled", taskId, title: "Отчёт за март", at: iso(0) }] },
     ]);
     expect(await store.get("anna", taskId)).toMatchObject({ status: "canceled", finishedAt: iso(0), deliveredAt: iso(0) });
     expect(port.emitted).toContainEqual({ type: "tasks-changed", ownerId: "anna", chatId: "chat-1" });

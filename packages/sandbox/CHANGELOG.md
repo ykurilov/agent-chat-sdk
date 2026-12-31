@@ -1,5 +1,14 @@
 # @ykurilov/agent-chat-sandbox
 
+## 0.132.0
+
+### Patch Changes
+
+- Updated dependencies [a01b8ee]
+  - @ykurilov/agent-chat-core@0.132.0
+  - @ykurilov/agent-chat-react@0.132.0
+  - @ykurilov/agent-chat-server@0.132.0
+
 ## 0.131.1
 
 ### Patch Changes

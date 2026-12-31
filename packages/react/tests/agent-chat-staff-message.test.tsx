@@ -16,13 +16,13 @@ const question: HistoryMessage = { id: "u1", role: "user", parts: [{ type: "text
 const staff = (staffName?: string): HistoryMessage => ({
   id: "s1",
   role: "user",
-  parts: [{ type: "data-agent-notice", data: { notices: [{ kind: "staff", title: "Вот запись эфира", ...(staffName && { staffName }) }] } }],
+  parts: [{ type: "data-agent-notice", data: { notices: [{ kind: "staff", title: "Вот запись эфира", at: "2026-10-05T12:00:00.000Z", ...(staffName && { staffName }) }] } }],
 });
 
 const withStaff: ChatSkin = {
   ...stubWorkSkin,
-  StaffMessage: ({ text, staffName }) => (
-    <div data-kind="staff" data-staff-name={staffName ?? ""}>
+  StaffMessage: ({ text, staffName, at }) => (
+    <div data-at={at ?? ""} data-kind="staff" data-staff-name={staffName ?? ""}>
       {text}
     </div>
   ),
@@ -37,6 +37,7 @@ describe("AgentChat: реплика сотрудника", () => {
     const shown = document.querySelector<HTMLElement>('[data-kind="staff"]')!;
     expect(shown.textContent).toBe("Вот запись эфира");
     expect(shown.dataset.staffName).toBe("Ольга");
+    expect(shown.dataset.at).toBe("2026-10-05T12:00:00.000Z");
     expect(document.querySelectorAll('[data-kind="notice"]')).toHaveLength(0);
     expect(userBubbles()).toEqual(["Пришлите запись"]);
     expect(document.querySelectorAll('[data-action="edit"]')).toHaveLength(1);

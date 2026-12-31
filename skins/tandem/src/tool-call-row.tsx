@@ -19,6 +19,7 @@ export function TandemToolCallRow({
   toolName,
   title: humanTitle,
   approval,
+  fieldLabels,
   state,
   input,
   output,
@@ -55,7 +56,7 @@ export function TandemToolCallRow({
     return (
       <>
         {outcome}
-        <TandemToolApprovalCard toolName={toolName} title={humanTitle} input={input} approval={approval} />
+        <TandemToolApprovalCard toolName={toolName} title={humanTitle} input={input} fieldLabels={fieldLabels} approval={approval} />
       </>
     );
   }

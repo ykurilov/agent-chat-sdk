@@ -135,7 +135,7 @@ describe("agent.prepareTurn: запись состояния в начале х�
     await service.deliverNotices({ ownerId: "anna", chatId: chat.id, notices: [doneNotice("Отчёт", "готово")], wakeAgent: true, deliveryKey: "k1" });
     await waitTurn(service, chat.id);
     expect(seen.map((context) => context.action)).toEqual(["send", "notice"]);
-    expect(seen[1]!.notices).toEqual([doneNotice("Отчёт", "готово")]);
+    expect(seen[1]!.notices).toEqual([{ ...doneNotice("Отчёт", "готово"), at: expect.any(String) }]);
   });
 
   it("служебные сообщения подготовки модель видит в вопросе этого хода; следующий ход начинается теми же байтами", async () => {

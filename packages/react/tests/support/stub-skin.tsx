@@ -120,7 +120,7 @@ export const stubSkin: ChatSkin = {
       {text}
     </div>
   ),
-  ToolCallRow: ({ toolName, title, approval, state, input, output, errorText, open, onOpenChange }) => (
+  ToolCallRow: ({ toolName, title, approval, state, input, fieldLabels, output, errorText, open, onOpenChange }) => (
     <div
       data-kind="tool"
       data-tool={toolName}
@@ -133,6 +133,7 @@ export const stubSkin: ChatSkin = {
       data-state={state}
       data-open={String(open)}
       data-input={JSON.stringify(input) ?? ""}
+      data-field-labels={fieldLabels ? JSON.stringify(fieldLabels) : ""}
       data-output={JSON.stringify(output) ?? ""}
       data-error={errorText ?? ""}
     >

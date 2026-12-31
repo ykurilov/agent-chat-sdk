@@ -13,9 +13,9 @@ interface NoticePartData {
   wakeAgent: boolean;
 }
 
-/** Части служебного сообщения: ключ доставки и `wakeAgent` хранятся рядом, чтобы повтор и счёт ходов читались из истории. */
-export function noticeMessageParts(input: DeliverNoticesInput): UIMessage["parts"] {
-  const data: NoticePartData = { notices: input.notices, deliveryKey: input.deliveryKey, wakeAgent: input.wakeAgent };
+/** Части служебного сообщения: ключ доставки и `wakeAgent` хранятся рядом, чтобы повтор и счёт ходов читались из истории. `now` — время уведомлений без своего. */
+export function noticeMessageParts(input: DeliverNoticesInput, now: Date): UIMessage["parts"] {
+  const data: NoticePartData = { notices: input.notices.map((notice) => ({ ...notice, at: notice.at ?? now.toISOString() })), deliveryKey: input.deliveryKey, wakeAgent: input.wakeAgent };
   // Канал и группа хода сервера — отметкой рядом, как у сообщения человека: ход и его продолжения читают их из истории.
   const channel = channelPart(input.channel ?? "web", input.group);
   return [{ type: AGENT_NOTICE_PART_TYPE, data } as UIMessage["parts"][number], ...(channel ? [channel as UIMessage["parts"][number]] : [])];

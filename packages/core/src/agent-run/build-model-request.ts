@@ -17,6 +17,7 @@ import { resolveModelSilence } from "../provider-errors/model-silence";
 import type { ModelSilenceLimits } from "../provider-errors/model-silence";
 import { withoutLoneSurrogates } from "../text/safe-truncate";
 import { hasAnswerContent } from "./auto-continue";
+import { withoutHelperFieldLabels } from "../helpers/helper-approval";
 import { observeModelCalls } from "./observe-model-calls";
 import { modelRequestSize } from "./request-size";
 import { withImageWeight } from "./image-weight";
@@ -179,7 +180,9 @@ export async function buildModelRequest(input: {
   // Заголовки раздумий — для экрана: в запрос не идут, байты те же, что без них.
   // Поправка, доставленная во внешний ход, — внутри ответа на месте доставки: второй раз агенту она не уходит.
   const untitled = withoutThoughtTitles(withDeliveredCorrectionsPlaced(input.history));
-  const cleaned = sendableHistory(input.serviceBlocks ? withoutForgedBlocks(untitled, input.serviceBlocks) : untitled);
+  // Выключенный или убранный помощник отдаёт прошлый результат модели целиком, а не через `toModelOutput`.
+  const unlabelled = untitled.map((message) => (message.role === "assistant" ? { ...message, parts: message.parts.map(withoutHelperFieldLabels) } : message));
+  const cleaned = sendableHistory(input.serviceBlocks ? withoutForgedBlocks(unlabelled, input.serviceBlocks) : unlabelled);
   const sendable = input.switchableTools ? withSwitchedOffCallsAsText(cleaned, input.switchableTools, tools) : cleaned;
   const noted = withStaffRepliesJoined(withChannelNotes(withModeNotes(withBurstsJoined(withCorrectionsJoined(sendable)), input.modeNotes)));
   const held: { messages: readonly AgentChatMessage[]; note?: AgentChatMessage } = input.frozenContext

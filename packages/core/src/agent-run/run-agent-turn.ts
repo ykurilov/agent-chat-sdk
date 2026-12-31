@@ -26,6 +26,7 @@ import type { HelperRunContext } from "../helpers/run-helper";
 import { denyPendingApprovals, INTERRUPTED_REASON, pendingHumanInput, RESULT_UNKNOWN_REASON } from "../tool-approval/approval-parts";
 import { extraWidgetCallIds, ONE_QUESTION_AT_A_TIME } from "../widgets/pending-widgets";
 import type { DataChange, ScreenPlace } from "../page-context/page-context";
+import { withFieldLabels } from "../tool-approval/field-labels";
 import { prepareToolApproval } from "../tool-approval/tool-approval-policy";
 import { findModel, MissingProviderKeyError } from "../models/model-catalog";
 import type { ModelCatalog, ModelProfile, ProviderDescription, ResolvedModel } from "../models/model-catalog";
@@ -1763,7 +1764,7 @@ async function openAttempt(
         logError,
       })
     : toolErrors.tools;
-  const approval = prepareToolApproval(observedTools, input.alwaysAllowedTools ?? new Set());
+  const approval = prepareToolApproval(await withFieldLabels(observedTools), input.alwaysAllowedTools ?? new Set());
   const {
     tools: _toolsSource,
     helpers: _helpers,

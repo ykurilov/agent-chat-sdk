@@ -1,6 +1,7 @@
 import { getToolName } from "ai";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import type { ApprovalDecision, ApprovalFailureKind } from "../chat-types";
+import { approvalActionViewOf } from "../notices/agent-notices";
 import type { HelperCallStatus, HelperCallView, HelperStepView, ToolApprovalView } from "../skin-contract";
 
 /*
@@ -16,7 +17,7 @@ export interface HelperProgress {
   steps: HelperStep[];
   text: string;
   status: "running" | "awaiting_approval" | "done" | "failed" | "background";
-  pendingApproval?: { approvalId: string; toolName: string; title?: string; input: unknown };
+  pendingApproval?: { approvalId: string; toolName: string; title?: string; input: unknown; fieldLabels?: Record<string, string> };
   taskId?: string;
   error?: string;
   /** Только на экране: решение человека по подтверждению помощника, пока сервер не прислал продолжение. */
@@ -61,7 +62,7 @@ export function helperCallViewOf(part: ToolPart, controls: HelperCallControls): 
   const task = progress?.task ?? (typeof input?.task === "string" ? input.task : "");
   const errorText = progress?.error ?? (part.state === "output-error" ? part.errorText : undefined);
   const approval = approvalOf(progress, controls);
-  const approvalAction = approval?.state === "requested" ? approvalActionOf(progress!.pendingApproval!) : undefined;
+  const approvalAction = approval?.state === "requested" ? approvalActionViewOf(progress!.pendingApproval!) : undefined;
   const title = (part as { title?: unknown }).title;
   return {
     name: getToolName(part).slice(HELPER_TOOL_PREFIX.length),
@@ -74,10 +75,6 @@ export function helperCallViewOf(part: ToolPart, controls: HelperCallControls): 
     ...(approvalAction && { approvalAction }),
     ...(errorText && { errorText }),
   };
-}
-
-function approvalActionOf({ toolName, title, input }: NonNullable<HelperProgress["pendingApproval"]>): NonNullable<HelperCallView["approvalAction"]> {
-  return { toolName, ...(title && { title }), ...(input !== undefined && { input }) };
 }
 
 function statusOf(part: ToolPart, progress: HelperProgress | undefined): HelperCallStatus {

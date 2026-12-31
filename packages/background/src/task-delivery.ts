@@ -147,7 +147,8 @@ function deliveryKeyOf(task: TaskRecord): string {
 
 /** Служебное сообщение о задаче, как его видят модель и экран. */
 export function noticeOf(task: TaskRecord): AgentNotice {
-  const base = { taskId: task.id, title: task.title, ...(task.startedBy && { startedBy: task.startedBy }) };
+  const at = task.status === "awaiting_approval" ? task.progress?.pendingApproval?.askedAt : task.finishedAt;
+  const base = { taskId: task.id, title: task.title, ...(task.startedBy && { startedBy: task.startedBy }), ...(at && { at }) };
   switch (task.status) {
     case "done":
       return {
@@ -168,7 +169,15 @@ export function noticeOf(task: TaskRecord): AgentNotice {
       return {
         kind: "task_awaiting_approval",
         ...base,
-        ...(pendingApproval && { approval: { approvalId: pendingApproval.approvalId, toolName: pendingApproval.toolName, input: pendingApproval.input } }),
+        ...(pendingApproval && {
+          approval: {
+            approvalId: pendingApproval.approvalId,
+            toolName: pendingApproval.toolName,
+            ...(pendingApproval.title && { title: pendingApproval.title }),
+            input: pendingApproval.input,
+            ...(pendingApproval.fieldLabels && { fieldLabels: pendingApproval.fieldLabels }),
+          },
+        }),
       };
     }
     default:

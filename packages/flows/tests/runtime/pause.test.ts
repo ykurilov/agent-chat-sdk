@@ -107,7 +107,7 @@ describe("T805: пауза при живом сотруднике", () => {
     expect(await chat.store.getChat(id)).toMatchObject({ pausedUntil: iso(msk(13, 17)) });
     const { messages } = (await chat.service.getHistory(OWNER, id))!;
     expect(messages.at(-1)!.parts).toEqual([
-      expect.objectContaining({ data: expect.objectContaining({ notices: [{ kind: "staff", title: "Запись эфира: https://staff.example/rec", staffName: "Мария" }] }) }),
+      expect.objectContaining({ data: expect.objectContaining({ notices: [{ kind: "staff", title: "Запись эфира: https://staff.example/rec", staffName: "Мария", at: expect.any(String) }] }) }),
     ]);
     await chat.flow.resume({ ownerId: OWNER, chatId: id });
     await human(chat, id, "Спасибо");

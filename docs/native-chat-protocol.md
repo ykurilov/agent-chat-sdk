@@ -291,7 +291,11 @@ data: {"type":"data-browser-call","id":"call_open","data":{"toolCallId":"call_op
 
 **Подтверждение опасного действия** (`needsApproval` у серверного инструмента) работает как виджет: пауза
 `awaiting_approval`, ответ `POST /:chatId/approvals/:approvalId {"decision":"allow"|"deny"|"always"}` →
-`{"resumed":bool}`; уже решённый — `409 approval_not_pending`.
+`{"resumed":bool}`; уже решённый — `409 approval_not_pending`. Названия полей входа для человека — необязательное
+`toolMetadata.fieldLabels` вызова (`{"folder":"Папка"}`); нет названия — показать ключ.
+
+**Служебные сообщения** (`data-agent-notice`): у каждого элемента `notices` есть необязательное `at` — время события, ISO
+8601. У `task_awaiting_approval` в `approval` лежат `toolName`, `input` и необязательные `title` и `fieldLabels`.
 
 ## 7. Наблюдение за чатом: `GET /watch`
 

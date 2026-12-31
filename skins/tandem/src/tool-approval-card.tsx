@@ -1,6 +1,6 @@
 import { Button } from "@tandem/ui";
 import type { ChatSkin, ToolApprovalView } from "@ykurilov/agent-chat-react";
-import { useChatLabels } from "@ykurilov/agent-chat-react";
+import { fieldNameOf, useChatLabels } from "@ykurilov/agent-chat-react";
 import { ShieldQuestion } from "lucide-react";
 import { useId, useRef } from "react";
 import type { ComponentProps } from "react";
@@ -22,8 +22,9 @@ export function TandemToolApprovalCard({
   toolName,
   title,
   input,
+  fieldLabels,
   approval,
-}: Pick<ToolCallRowProps, "toolName" | "title" | "input"> & { approval: RequestedApproval }) {
+}: Pick<ToolCallRowProps, "toolName" | "title" | "input" | "fieldLabels"> & { approval: RequestedApproval }) {
   const labels = useChatLabels();
   const headingId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
@@ -51,7 +52,7 @@ export function TandemToolApprovalCard({
           <dl className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,max-content)_minmax(0,1fr)]">
             {entries.map(([name, value]) => (
               <div key={name} className="contents">
-                <dt className="min-w-0 break-words text-[var(--foreground-muted)]">{name}</dt>
+                <dt className="min-w-0 break-words text-[var(--foreground-muted)]">{fieldNameOf(name, fieldLabels)}</dt>
                 <dd className="min-w-0 whitespace-pre-wrap break-words font-mono text-[var(--foreground)]">{value}</dd>
               </div>
             ))}

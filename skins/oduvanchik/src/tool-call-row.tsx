@@ -20,6 +20,7 @@ export function OduvanchikToolCallRow({
   toolName,
   title: humanTitle,
   approval,
+  fieldLabels,
   state,
   input,
   output,
@@ -56,7 +57,7 @@ export function OduvanchikToolCallRow({
     return (
       <>
         {outcome}
-        <OduvanchikToolApprovalCard toolName={toolName} title={humanTitle} input={input} approval={approval} />
+        <OduvanchikToolApprovalCard toolName={toolName} title={humanTitle} input={input} fieldLabels={fieldLabels} approval={approval} />
       </>
     );
   }

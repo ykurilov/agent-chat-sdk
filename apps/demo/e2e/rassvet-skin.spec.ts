@@ -14,6 +14,7 @@ test("Рассвет: действие ждёт решения, выполняе
 
   const request = page.getByRole("group", { name: "Очистить заметки" });
   await expect(request).toContainText("старое");
+  await expect(request.getByText("Папка", { exact: true })).toBeVisible();
   await expect(request.getByText("Ждёт вашего решения")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("rassvet-approval.png") });
   // Строка раздумья стоит на левой линии ответа, карточка просьбы отступает от неё. SDK заворачивает части ответа,
@@ -38,6 +39,7 @@ test("Рассвет: действие ждёт решения, выполняе
   await expect(decided).toContainText("Разрешено");
   await decided.click();
   await expect(feed(page).getByText("старое").first()).toBeVisible();
+  await expect(feed(page).getByText("Папка", { exact: true })).toBeVisible();
 });
 
 test("Рассвет: диктовка говорит, что слушает, и отдаёт текст в поле", async ({ page }, testInfo) => {

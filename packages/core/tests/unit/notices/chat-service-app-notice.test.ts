@@ -30,7 +30,7 @@ describe("служебное сообщение вида app", () => {
     const chat = await askInNewChat(service);
     await service.deliverNotices({ ownerId: "anna", chatId: chat.id, notices: [doneNotice("Отчёт", "готово"), appNotice], wakeAgent: false, deliveryKey: "k" });
     const notice = (await service.getHistory("anna", chat.id))!.messages.at(-1)!;
-    expect(notice.parts).toEqual([{ type: AGENT_NOTICE_PART_TYPE, data: expect.objectContaining({ notices: [doneNotice("Отчёт", "готово")] }) }]);
+    expect(notice.parts).toEqual([{ type: AGENT_NOTICE_PART_TYPE, data: expect.objectContaining({ notices: [{ ...doneNotice("Отчёт", "готово"), at: expect.any(String) }] }) }]);
   });
 });
 
@@ -47,7 +47,7 @@ describe("deliverNotices с готовым ответом", () => {
 
     expect(model.doStreamCalls).toHaveLength(1);
     expect(seen.map((context) => context.action)).toEqual(["send", "notice"]);
-    expect(seen[1]!.notices).toEqual([appNotice]);
+    expect(seen[1]!.notices).toEqual([{ ...appNotice, at: expect.any(String) }]);
     const answer = (await storage.listMessages(chat.id)).at(-1)!;
     expect(answer).toMatchObject({ role: "assistant", status: "complete", parentId: result.messageId });
     expect(answer.parts.filter((part) => part.type === "text")).toEqual([expect.objectContaining({ text: "Как успехи с привычкой?" })]);
@@ -97,7 +97,7 @@ describe("100 право appNotices: пометки приложения на э
     expect(history.messages.at(-1)!.parts).toEqual([
       {
         type: AGENT_NOTICE_PART_TYPE,
-        data: expect.objectContaining({ notices: [doneNotice("Отчёт", "готово"), { kind: "app", name: "flow_timer", data: { node: "n1", shown: true } }] }),
+        data: expect.objectContaining({ notices: [{ ...doneNotice("Отчёт", "готово"), at: expect.any(String) }, { kind: "app", name: "flow_timer", data: { node: "n1", shown: true } }] }),
       },
     ]);
     expect(JSON.stringify(history)).not.toContain("4111");

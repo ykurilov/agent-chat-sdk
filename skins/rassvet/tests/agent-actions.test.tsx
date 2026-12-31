@@ -153,6 +153,34 @@ describe("служебные сообщения", () => {
   });
 });
 
+describe("названия полей", () => {
+  const action = { toolName: "send_email", title: "Отправить письмо", input: { to: "a@example.com", dry_run: "да" }, fieldLabels: { to: "Кому" } };
+  const names = (container: HTMLElement) => [...container.querySelectorAll("dt")].map((name) => name.textContent);
+
+  it("в чате, у помощника: есть название — оно, нет — ключ; решённая просьба их помнит", () => {
+    const { container, rerender } = render(row({ ...action, approval: asked() }));
+    expect(names(container)).toEqual(["Кому", "dry_run"]);
+    rerender(row({ ...action, approval: { state: "allowed" } }));
+    expect(names(container)).toEqual(["Кому", "dry_run"]);
+    rerender(<RassvetHelperCallRow name="mailer" task="Напиши" steps={[]} text="" status="awaiting_approval" approval={asked()} approvalAction={action} open={false} onOpenChange={vi.fn()} />);
+    expect(names(container)).toEqual(["Кому", "dry_run"]);
+  });
+
+  it("фоновая задача: видно действие и его данные, и пока ждёт, и после решения", () => {
+    const notice = (approval: ToolApprovalView, approvalAction: { toolName: string; title?: string; input?: unknown } = action) => (
+      <RassvetAgentNotice kind="task_awaiting_approval" title="Рассылка" approval={approval} approvalAction={approvalAction} at="2026-10-05T12:00:00.000Z" />
+    );
+    const { container, rerender } = render(notice(asked()));
+    for (const text of ["Рассылка", "Отправить письмо", "Кому", "a@example.com"]) expect(container.textContent).toContain(text);
+    // Вид времени в «Рассвете» ещё не утверждён: детали его некуда передать, своей строки нет.
+    expect(container.querySelector("time")).toBeNull();
+    rerender(notice({ state: "allowed" }));
+    expect(names(container)).toContain("Кому");
+    rerender(notice(asked(), { toolName: "send_email" }));
+    expect(container.textContent).toContain("Агент хочет: send_email");
+  });
+});
+
 describe("картинки агента", () => {
   const ready = { state: "ready" as const, key: "1", src: "/cat.png", alt: "Кот", onOpen: vi.fn() };
 

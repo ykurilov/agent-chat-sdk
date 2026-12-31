@@ -114,6 +114,7 @@ export function createTaskRunner(deps: {
     const patch: TaskPatch = {
       ...outcome,
       ...(isFinishedStatus(outcome.status) && { finishedAt: at }),
+      ...askedNow(outcome, at),
       deliveredAt: undefined,
       deliveryKey: undefined,
       leaseUntil: leaseUntil(at),
@@ -377,6 +378,11 @@ export function createTaskRunner(deps: {
 
 /** Срок отпущенной аренды: заведомо в прошлом при любых часах копий. */
 const RELEASED_LEASE = new Date(0).toISOString();
+
+/** Вопрос помощника со временем паузы: чат может быть занят, и плашка о нём появится позже. */
+function askedNow({ progress }: TaskOutcome, at: string): TaskPatch {
+  return progress?.pendingApproval ? { progress: { ...progress, pendingApproval: { ...progress.pendingApproval, askedAt: at } } } : {};
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

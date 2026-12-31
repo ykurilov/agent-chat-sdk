@@ -69,13 +69,13 @@ const tasks: TaskCardView[] = [
 ];
 
 const notices: AgentNoticeViewProps[] = [
-  { kind: "task_done", title: "Отчёт по сделкам", result: "Три сделки закрыты, две ждут подписи.\nИтог: 1,2 млн ₽." },
+  { kind: "task_done", title: "Отчёт по сделкам", at: "2026-10-05T09:05:00", result: "Три сделки закрыты, две ждут подписи.\nИтог: 1,2 млн ₽." },
   { kind: "task_failed", title: "Сводка по почте", errorText: "Модель недоступна" },
   { kind: "task_canceled", title: "Перевод договора" },
   { kind: "task_interrupted", title: "Чистка заметок" },
   { kind: "task_timed_out", title: "Поиск по архиву" },
-  { kind: "task_awaiting_approval", title: "Удалить 14 заметок", approval: { state: "requested", onDecide: noop, pending: false, failed: false, canAlways: false } },
-  { kind: "task_awaiting_approval", title: "Удалить 14 заметок", approval: { state: "allowed" } },
+  { kind: "task_awaiting_approval", title: "Навести порядок в заметках", at: "2026-10-05T09:12:00", approvalAction: { toolName: "delete_notes", title: "Удалить заметки", input: { folder: "старое", count: 14 }, fieldLabels: { folder: "Папка", count: "Сколько" } }, approval: { state: "requested", onDecide: noop, pending: false, failed: false, canAlways: false } },
+  { kind: "task_awaiting_approval", title: "Навести порядок в заметках", at: "2026-10-05T09:12:00", approvalAction: { toolName: "delete_notes", title: "Удалить заметки", input: { folder: "старое", count: 14 }, fieldLabels: { folder: "Папка", count: "Сколько" } }, approval: { state: "allowed" } },
   { kind: "conversation_started", title: "" },
 ];
 

@@ -74,9 +74,13 @@ export type { StepCall, StepPhrase, StepPhrases, StepPhraseText, WorkView } from
 export { guessStepIcon, stepIconOf } from "./work-view/step-icons";
 export type { StepIcon } from "./work-view/step-icons";
 export type { SpendingInfo, SpendingPeriod, SpendingRefusalReason, SpendingScope, SpendingView, SpendingWindowInfo } from "./spending-status";
+export { fieldNameOf } from "./field-labels";
+export type { FieldLabels } from "./field-labels";
+export { noticeTimeText } from "./notices/notice-time";
 export type {
   AgentNoticeViewKind,
   AgentNoticeViewProps,
+  ApprovalActionView,
   AgentVideoView,
   ChatOriginView,
   ChatSkin,

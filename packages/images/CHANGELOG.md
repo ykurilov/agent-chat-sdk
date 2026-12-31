@@ -1,5 +1,15 @@
 # @ykurilov/agent-chat-images
 
+## 0.132.0
+
+### Patch Changes
+
+- Updated dependencies [a01b8ee]
+  - @ykurilov/agent-chat-core@0.132.0
+  - @ykurilov/agent-chat-react@0.132.0
+  - @ykurilov/agent-chat-attachments@0.132.0
+  - @ykurilov/agent-chat-web-tools@0.132.0
+
 ## 0.131.1
 
 ### Patch Changes
