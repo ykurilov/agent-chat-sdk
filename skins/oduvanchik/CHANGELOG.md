@@ -8,6 +8,15 @@
 - Обновление приложения: обновить пакеты SDK одной версией после выпуска, пересобрать и убрать временные подмены значков. API и CSS-импорты прежние, миграций нет.
 
 
+## 0.132.1
+
+### Patch Changes
+
+- Updated dependencies [1018da9]
+  - @ykurilov/agent-chat-react@0.132.1
+  - @ykurilov/agent-chat-flows@0.132.1
+  - @ykurilov/agent-chat-sandbox@0.132.1
+
 ## 0.132.0
 
 ### Minor Changes

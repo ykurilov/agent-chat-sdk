@@ -516,6 +516,39 @@ describe("мост: размышление и вызовы инструмент�
     await waitFor(() => expect(compact(events)).toEqual(["start:tool:web_search:0", "end:tool:web_search:0"]));
   });
 
+  for (const state of ["input-streaming", "input-available"]) {
+    it(`«Стоп» посреди вызова (${state}): конец один раз, и новая правка ленты не объявляет его начатым снова`, () => {
+      const fake = fakeEngine();
+      const user = { id: "u1", role: "user" as const, parts: [{ type: "text" as const, text: "Нарисуй" }] };
+      const answer = (status: string) => ({ id: "a1", role: "assistant" as const, parts: [{ type: "tool-generate_images", toolCallId: "g1", state, input: { prompt: "Кот" } }], metadata: { status } });
+      const chat = { messages: [user] as unknown[], busy: true, stop: vi.fn(), sendVoiceMessage: vi.fn(() => true), replaceLastVoiceMessage: vi.fn(async () => false), showVoiceCut: vi.fn() };
+      const hook = renderHook(({ chat }) => useVoiceDialog({ engine: fake.engine, chatId: "c1", chat: chat as never }), { initialProps: { chat } });
+      act(() => hook.result.current!.onToggle());
+      const events = activityOf(fake.bridge());
+      const { ends } = listen(fake.bridge());
+      hook.rerender({ chat: { ...chat, messages: [user, answer("streaming")] } });
+      hook.rerender({ chat: { ...chat, busy: false, messages: [user, answer("stopped")] } });
+      // Лента пришла с сервера заново: ответ тот же, вызов в нём так и записан недописанным.
+      hook.rerender({ chat: { ...chat, busy: false, messages: [user, answer("stopped")] } });
+      expect(ends).toEqual([{ messageId: "a1", status: "stopped" }]);
+      expect(compact(events)).toEqual(["start:tool:generate_images:0", "end:tool:generate_images:0"]);
+    });
+  }
+
+  for (const busyAtOpen of [true, false]) {
+    it(`мёртвый вызов законченного ответа, чат занят переподключением (${busyAtOpen ? "уже при включении" : "после включения"} режима): не объявляется`, () => {
+      const fake = fakeEngine();
+      const answer = { id: "a1", role: "assistant" as const, parts: [{ type: "tool-generate_images", toolCallId: "g1", state: "input-streaming", input: { prompt: "Кот" } }], metadata: { status: "stopped" } };
+      const chat = { messages: [answer] as unknown[], busy: busyAtOpen, stop: vi.fn(), sendVoiceMessage: vi.fn(() => true), replaceLastVoiceMessage: vi.fn(async () => false), showVoiceCut: vi.fn() };
+      const hook = renderHook(({ chat }) => useVoiceDialog({ engine: fake.engine, chatId: "c1", chat: chat as never }), { initialProps: { chat } });
+      act(() => hook.result.current!.onToggle());
+      const events = activityOf(fake.bridge());
+      hook.rerender({ chat: { ...chat, busy: true, messages: [{ ...answer }] } });
+      hook.rerender({ chat: { ...chat, busy: true, messages: [{ ...answer }] } });
+      expect(compact(events)).toEqual([]);
+    });
+  }
+
   it("то, что шло уже при включении режима, не объявляется заново; текст ответа и старые части событий не дают", async () => {
     const server = fakeChatServer({
       history: [

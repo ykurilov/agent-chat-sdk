@@ -1,4 +1,4 @@
-import type { AgentChatMessage } from "./chat-types";
+import type { AgentChatMessage, AnswerStatus } from "./chat-types";
 import { stoppedToolCallReasons } from "./labels";
 
 type MessagePart = AgentChatMessage["parts"][number];
@@ -12,6 +12,7 @@ interface ToolPartView {
   state?: string;
   preliminary?: boolean;
   approval?: { id?: string; approved?: boolean; reason?: string };
+  output?: unknown;
 }
 
 const isToolPart = (part: MessagePart) => part.type.startsWith("tool-") || part.type === "dynamic-tool";
@@ -39,4 +40,27 @@ export function closeStoppedToolCalls(parts: readonly MessagePart[]): MessagePar
     }
     return part;
   });
+}
+
+/** Модель не дописала вход вызова. С ответом или решением человека это другое: вызов «в пути» (use-agent-chat.ts, «ВНИМАНИЕ»). */
+function isUnwrittenCall(part: MessagePart): boolean {
+  if (!isToolPart(part)) return false;
+  const { state, output, approval } = part as ToolPartView;
+  return state === "input-streaming" && output === undefined && approval === undefined;
+}
+
+/**
+ * Части ответа для показа: в законченном ответе ни один вызов не «выполняется». Недописанный вызов сервер так и хранит
+ * (`input-streaming`): модели он не уходит, а «Повторить» пишет его заново — поэтому закрыт он только на экране, и
+ * старые сохранённые чаты показываются верно без правки истории. У остановленного и сорвавшегося ответа закрыты и
+ * запущенные вызовы, как на сервере: вкладка, где «Стоп» не нажимали, закрывающих кусков не получает.
+ *
+ * Итог ответа неизвестен (связь пропала, страница вернулась из кэша браузера) — ничего не закрыто: сервер мог дописать
+ * вызов и запустить его, а «не запускался» подтолкнуло бы человека заказать и оплатить то же самое ещё раз.
+ */
+export function partsForDisplay({ parts, metadata }: AgentChatMessage, status: AnswerStatus): readonly MessagePart[] {
+  if (status === "streaming" || status === "awaiting_approval") return parts;
+  if (metadata?.status === undefined || metadata.outcomeUnknown) return parts;
+  const ended = status === "stopped" || status === "error" ? closeStoppedToolCalls(parts) : parts;
+  return ended.map((part) => (isUnwrittenCall(part) ? ({ ...part, state: "output-error", errorText: stoppedToolCallReasons.unwritten } as MessagePart) : part));
 }

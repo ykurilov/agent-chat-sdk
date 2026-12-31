@@ -1,5 +1,13 @@
 # @ykurilov/agent-chat-skin-rassvet
 
+## 0.132.1
+
+### Patch Changes
+
+- fc3ea14: Скин «Рассвет» на `@ykurilov/rassvet` 0.1.5: у уведомлений о фоновых задачах видно время события, сбой и остановку рисования картинок показывает сама деталь картинок.
+- Updated dependencies [1018da9]
+  - @ykurilov/agent-chat-react@0.132.1
+
 ## 0.132.0
 
 ### Minor Changes

@@ -114,6 +114,10 @@ function chatWords(labels: ResolvedChatLabels): NonNullable<RassvetWords["chat"]
     copyCode: labels.copyCode,
     foreignPicture: parts.foreignImage,
     showPicture: parts.foreignImageShow,
+    pictureFailed: labels.images.failed,
+    notDrawn: `${labels.images.failed}.`,
+    drawingStopped: labels.images.stopped,
+    drawingStoppedLine: labels.images.stopped,
     // Имя рисуемой картинки уже говорит, что она рисуется.
     drawing: (name) => name,
   };

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { lastAnswer, send, signIn } from "./support/chat";
+import { chatIdOf, lastAnswer, send, signIn } from "./support/chat";
 import { makePng } from "./support/sample-files";
 
 /*
@@ -109,4 +109,24 @@ test("«Стоп» на восьми картинках: создание ост
   await expect(page.getByText("Создание остановлено")).toBeVisible();
   await expect(loadingTiles(page)).toHaveCount(0);
   await expect(readyTiles(page)).toHaveCount(0);
+});
+
+test("«Стоп» до того, как заказ дошёл до провайдера: вечных заглушек нет ни сразу, ни после перезагрузки", async ({ page }) => {
+  await signIn(page);
+  const label = `early-stop-${crypto.randomUUID()}`;
+  await send(page, `Нарисуй восемь картинок, метка ${label}`);
+  // Первая заглушка появляется, пока модель ещё дописывает заказ.
+  await expect(loadingTiles(page)).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Остановить" }).click();
+  await expect(lastAnswer(page)).toHaveAttribute("data-status", "stopped");
+  await expect(page.getByText("Создание остановлено")).toBeVisible();
+  await expect(loadingTiles(page)).toHaveCount(0);
+  const { pending } = (await (await page.request.get(`/api/demo/runware/pending/${label}`)).json()) as { pending: number };
+  expect(pending).toBe(0);
+  // Сохранён именно недописанный вызов: окно до запуска инструмента, а не остановка самого инструмента.
+  const saved = await page.request.get(`/api/chat/${chatIdOf(page)}`);
+  expect(await saved.text()).toContain('"state":"input-streaming"');
+  await page.reload();
+  await expect(page.getByText("Создание остановлено")).toBeVisible();
+  await expect(loadingTiles(page)).toHaveCount(0);
 });

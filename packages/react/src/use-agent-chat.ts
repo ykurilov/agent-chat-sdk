@@ -1188,7 +1188,7 @@ export function useAgentChat({
     setMessages((current) => {
       const last = current.at(-1);
       if (last?.role === "assistant") {
-        return isFinalStatus(last.metadata?.status) ? current : withLastAnswerStatus(current, "interrupted", reasoningClock.current);
+        return isFinalStatus(last.metadata?.status) ? current : interruptedUnseen(current, reasoningClock.current);
       }
       return replaced ? [...current, replaced] : current;
     });
@@ -1505,7 +1505,7 @@ export function useAgentChat({
       () => {
         if (Date.now() >= giveUpAt) {
           setDetachedSince(null);
-          setMessages((current) => (isFinalStatus(lastAnswerStatus(current)) ? current : withLastAnswerStatus(current, "interrupted", reasoningClock.current)));
+          setMessages((current) => (isFinalStatus(lastAnswerStatus(current)) ? current : interruptedUnseen(current, reasoningClock.current)));
           return;
         }
         void refreshFromServer(signal, { unlessFeedChanged: true }).finally(() => {
@@ -2553,6 +2553,13 @@ function withLastAnswerStatus(messages: AgentChatMessage[], status: AnswerStatus
   if (last?.role !== "assistant") return messages;
   const ended = closeEndedAnswerParts(last, clock, status === "stopped" ? Date.now() : lastLiveAt(clock, last.id));
   return [...messages.slice(0, -1), { ...ended, metadata: { ...ended.metadata, status } }];
+}
+
+/** Вкладка не дождалась сервера: ответ прерван на экране, но чем он кончился на самом деле, неизвестно. */
+function interruptedUnseen(messages: AgentChatMessage[], clock: ReasoningClock): AgentChatMessage[] {
+  const interrupted = withLastAnswerStatus(messages, "interrupted", clock);
+  const last = interrupted.at(-1);
+  return last?.role === "assistant" ? [...interrupted.slice(0, -1), { ...last, metadata: { ...last.metadata, outcomeUnknown: true } }] : interrupted;
 }
 
 /** «Стоп»: ответ помечен остановленным, а вызовы без результата закрыты так же, как их закроет сервер. */

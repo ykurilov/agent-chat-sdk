@@ -33,6 +33,7 @@ import type { AnswerTextEditing } from "./answer-editing/answer-editing";
 import type { AnswerEditing, AnswerEditMark } from "./answer-editing/answer-editing";
 import { createDiagramRenders } from "./diagrams/diagram-renders";
 import type { DiagramRenders } from "./diagrams/diagram-renders";
+import { partsForDisplay } from "./close-stopped-tool-calls";
 import { countMermaidBlocks, useDiagramBlocks } from "./diagrams/use-diagram-blocks";
 import { useDiagramColors } from "./diagrams/use-diagram-colors";
 import { useDemoColors, useLiveDemoBlocks } from "./live-demos/use-live-demo-blocks";
@@ -1258,7 +1259,7 @@ const AgentAnswer = memo(function AgentAnswer({
   let nextDiagram = 0;
   const fileViews = answerFileViews(message, describeFiles, Boolean(skin.GeneratedImages));
 
-  message.parts.forEach((part, index) => {
+  partsForDisplay(message, status).forEach((part, index) => {
     if (part.type === "step-start") stepEntriesFrom = entries.length;
     if (partRange && (index < partRange[0] || index >= partRange[1])) {
       if (part.type === "reasoning" && extensions.reasoningVisible !== false) reasoningIndex++;
@@ -1354,7 +1355,8 @@ const AgentAnswer = memo(function AgentAnswer({
         else step(index, helperStepOf(part, helper, labels), row);
         return;
       }
-      const call = widgetCallOf(part, { awaitingHere: awaitingHuman, customNames });
+      // Виджет судит по самой записи: недописанный вопрос не показывается, а не показывается закрытым.
+      const call = widgetCallOf(message.parts[index] as typeof part, { awaitingHere: awaitingHuman, customNames });
       if (call === "hidden") return;
       if (call) {
         asked = true;

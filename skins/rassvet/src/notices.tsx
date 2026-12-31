@@ -1,5 +1,5 @@
 import type { AgentNoticeViewProps, ApprovalActionView, ChatSkin, ErrorNoticeKind, StaffMessageView, TaskCardView } from "@ykurilov/agent-chat-react";
-import { useChatLabels } from "@ykurilov/agent-chat-react";
+import { noticeTimeText, useChatLabels } from "@ykurilov/agent-chat-react";
 import { AgentNotice, Button, ReplyFailure, ReplyText, RoomLine, TalkLine } from "@ykurilov/rassvet";
 import type { ActionDetail, ReplyFailureProps } from "@ykurilov/rassvet";
 import type { ComponentProps } from "react";
@@ -107,14 +107,15 @@ const finishedTaskNotices = {
 } as const;
 
 /**
- * Служебное сообщение о фоновой задаче и «агент написал первым»: деталь `AgentNotice` пакета. Время (`at` договора)
- * деталь пока не принимает, поэтому его не видно.
+ * Служебное сообщение о фоновой задаче и «агент написал первым»: деталь `AgentNotice` пакета. Время события (`at`)
+ * стоит у задачи; у «агент написал первым» оно есть под самим ответом.
  */
-export function RassvetAgentNotice({ kind, title, result, errorText, approval, approvalAction }: AgentNoticeViewProps) {
+export function RassvetAgentNotice({ kind, title, result, errorText, approval, approvalAction, at }: AgentNoticeViewProps) {
   const labels = useChatLabels();
   if (kind === "conversation_started") return <AgentNotice about="agentFirst" {...(title && { title })} />;
-  if (kind === "task_awaiting_approval") return <AgentNotice about="taskWaits" title={title} {...(approval && { approval: approvalAnswerOf(approval, askedDetails(approvalAction, labels)) })} />;
-  return <AgentNotice about={finishedTaskNotices[kind]} title={title} {...(result && { text: result })} {...(errorText && { why: errorText })} />;
+  const time = at && noticeTimeText(at, { locale: labels.locale });
+  if (kind === "task_awaiting_approval") return <AgentNotice about="taskWaits" title={title} {...(time && { time })} {...(approval && { approval: approvalAnswerOf(approval, askedDetails(approvalAction, labels)) })} />;
+  return <AgentNotice about={finishedTaskNotices[kind]} title={title} {...(time && { time })} {...(result && { text: result })} {...(errorText && { why: errorText })} />;
 }
 
 /** Заголовок плашки — имя задачи, поэтому само действие стоит первой строкой данных, без подписи. */

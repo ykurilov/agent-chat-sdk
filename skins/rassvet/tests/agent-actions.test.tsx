@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import { noticeTimeText } from "@ykurilov/agent-chat-react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ToolApprovalView } from "@ykurilov/agent-chat-react";
-import type { ComponentProps } from "react";
+import { Words } from "@ykurilov/rassvet";
+import type { ComponentProps, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RassvetGeneratedImages } from "../src/media";
 import { RassvetAgentNotice, RassvetSpendingNotice } from "../src/notices";
+import { useRassvetWords } from "../src/words";
 import { RassvetHelperCallRow, RassvetToolCallRow } from "../src/work";
 import { setupBrowserStubs } from "./browser-stubs";
 
@@ -136,6 +139,19 @@ describe("служебные сообщения", () => {
     expect(button("Отклонить")).toBeNull();
   });
 
+  it("время события стоит у задачи, и у ждущей тоже; без `at` и у агента первым его нет", () => {
+    const at = "2025-10-05T12:00:00.000Z";
+    const time = noticeTimeText(at);
+    const { container, rerender } = render(<RassvetAgentNotice kind="task_done" title="Отчёт" at={at} />);
+    expect(screen.getByRole("note").textContent).toContain(time);
+    rerender(<RassvetAgentNotice kind="task_awaiting_approval" title="Отчёт" approval={asked()} at={at} />);
+    expect(container.textContent).toContain(time);
+    rerender(<RassvetAgentNotice kind="task_done" title="Отчёт" />);
+    expect(container.textContent).not.toMatch(/\d\d:\d\d/);
+    rerender(<RassvetAgentNotice kind="conversation_started" title="" at={at} />);
+    expect(container.textContent).not.toContain(time);
+  });
+
   it("агент написал первым: черта с обычными словами", () => {
     render(<RassvetAgentNotice kind="conversation_started" title="" />);
     expect(screen.getByRole("separator", { name: "Агент написал первым" })).toBeTruthy();
@@ -168,12 +184,10 @@ describe("названия полей", () => {
 
   it("фоновая задача: видно действие и его данные, и пока ждёт, и после решения", () => {
     const notice = (approval: ToolApprovalView, approvalAction: { toolName: string; title?: string; input?: unknown } = action) => (
-      <RassvetAgentNotice kind="task_awaiting_approval" title="Рассылка" approval={approval} approvalAction={approvalAction} at="2026-10-05T12:00:00.000Z" />
+      <RassvetAgentNotice kind="task_awaiting_approval" title="Рассылка" approval={approval} approvalAction={approvalAction} />
     );
     const { container, rerender } = render(notice(asked()));
     for (const text of ["Рассылка", "Отправить письмо", "Кому", "a@example.com"]) expect(container.textContent).toContain(text);
-    // Вид времени в «Рассвете» ещё не утверждён: детали его некуда передать, своей строки нет.
-    expect(container.querySelector("time")).toBeNull();
     rerender(notice({ state: "allowed" }));
     expect(names(container)).toContain("Кому");
     rerender(notice(asked(), { toolName: "send_email" }));
@@ -181,18 +195,50 @@ describe("названия полей", () => {
   });
 });
 
+const WithWords = ({ children }: { children: ReactNode }) => <Words words={useRassvetWords()}>{children}</Words>;
+const skinned = (part: ReactNode) => render(<WithWords>{part}</WithWords>);
+
 describe("картинки агента", () => {
   const ready = { state: "ready" as const, key: "1", src: "/cat.png", alt: "Кот", onOpen: vi.fn() };
 
+  it("несозданная картинка остаётся на своём месте с причиной, готовая рядом видна", () => {
+    const { container } = skinned(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped={false} items={[{ state: "failed", key: "0", reason: "Отказ модели." }, ready]} />);
+    const places = screen.getAllByRole("figure");
+    expect(places[0]!.textContent).toContain("Картинка не создалась. Отказ модели.");
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/cat.png");
+    expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  });
+
+  it("единственная несозданная: строка сбоя вместо места", () => {
+    const { container } = skinned(<RassvetGeneratedImages ordered={1} aspectRatio="1:1" stopped={false} items={[{ state: "failed", key: "0", reason: "Отказ модели." }]} />);
+    const fault = container.textContent;
+    for (const text of ["Картинка не создалась", "Отказ модели."]) expect(fault).toContain(text);
+    expect(screen.queryByRole("figure")).toBeNull();
+  });
+
+  it("остановка: недорисованные и не присланные не рисуются, готовая видна", () => {
+    const { container, rerender } = skinned(<RassvetGeneratedImages ordered={3} aspectRatio="1:1" stopped items={[ready, { state: "loading", key: "2" }]} />);
+    const places = screen.getAllByRole("figure");
+    expect(places).toHaveLength(2);
+    for (const place of places) expect(place.textContent).toContain("Создание остановлено");
+    expect(screen.queryByRole("img", { name: /создаётся/ })).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/cat.png");
+    rerender(<WithWords><RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped items={[]} /></WithWords>);
+    expect(screen.getAllByRole("figure")).toHaveLength(2);
+    rerender(<WithWords><RassvetGeneratedImages ordered={1} aspectRatio="1:1" stopped items={[]} /></WithWords>);
+    expect(container.textContent).toContain("Создание остановлено");
+    expect(screen.queryByRole("figure")).toBeNull();
+  });
+
   it("подпись стоит у своей картинки, широкие идут одна под другой", () => {
-    const { container } = render(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped={false} wide items={[{ ...ready, caption: "Наш кот" }, { ...ready, key: "2" }]} />);
+    const { container } = skinned(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped={false} wide items={[{ ...ready, caption: "Наш кот" }, { ...ready, key: "2" }]} />);
     expect(screen.getAllByText("Наш кот")).toHaveLength(1);
     expect(screen.getByRole("figure", { name: "Наш кот" }).querySelector("img")?.getAttribute("src")).toBe("/cat.png");
     expect(container.querySelector("[data-wide]")).toBeTruthy();
   });
 
   it("сбой и остановка видны словами", () => {
-    render(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped items={[{ state: "failed", key: "1", reason: "Нет денег" }, { state: "loading", key: "2" }]} />);
+    skinned(<RassvetGeneratedImages ordered={2} aspectRatio="1:1" stopped items={[{ state: "failed", key: "1", reason: "Нет денег" }, { state: "loading", key: "2" }]} />);
     expect(screen.getByText(/Нет денег/)).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { getToolName, isToolUIPart } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { VideosClient } from "./agent-chat-extensions";
-import type { AgentChatMessage } from "./chat-types";
+import type { AgentChatMessage, AnswerStatus } from "./chat-types";
 import { useChatLabels } from "./labels";
 import type { ResolvedChatLabels } from "./labels";
 import type { AgentChatState } from "./use-agent-chat";
@@ -231,15 +231,19 @@ export function useVoiceDialog({ engine, chatId, chat, videos }: UseVoiceDialogO
   }, [engine, engineView, toggle]);
 }
 
+const ENDED_STATUSES: ReadonlySet<AnswerStatus | undefined> = new Set(["complete", "stopped", "error", "interrupted"]);
+
 /**
- * Части ответа, где модель работает сейчас: размышление идёт или инструмент ещё без результата. Размышление живое,
- * только пока идёт сам ответ (`answerLive`), как на экране: остановленный ответ мог сохранить его «идущим».
+ * Части ответа, где модель работает сейчас: размышление идёт или инструмент ещё без результата. Работа есть, только
+ * пока идёт сам ответ, как на экране: остановленный ответ хранит размышление и недописанный вызов «идущими». Чат занят
+ * (`busy`) и без хода — при переподключении, поэтому ответ с итогом не живой и тогда.
  */
-function activeWork(message: AgentChatMessage, answerLive: boolean): Map<number, ActiveWork> {
+function activeWork(message: AgentChatMessage, busy: boolean): Map<number, ActiveWork> {
   const work = new Map<number, ActiveWork>();
+  if (!busy || ENDED_STATUSES.has(message.metadata?.status)) return work;
   message.parts.forEach((part, partIndex) => {
     if (part.type === "reasoning") {
-      if (answerLive && part.state === "streaming") work.set(partIndex, { kind: "reasoning" });
+      if (part.state === "streaming") work.set(partIndex, { kind: "reasoning" });
     } else if (isToolUIPart(part)) {
       // Ждущее подтверждения или отклонённое — не работа модели; «подтвердили» — инструмент вот-вот пойдёт.
       const running = part.state === "input-streaming" || part.state === "input-available" || part.state === "approval-responded" || (part.state === "output-available" && part.preliminary === true);

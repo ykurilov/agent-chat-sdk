@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RassvetAgentMessage } from "../src/agent-message";
 import { RassvetAgentText } from "../src/agent-text";
 import { RassvetComposer } from "../src/composer";
+import { RassvetGeneratedImages } from "../src/media";
 import { RassvetAgentNotice } from "../src/notices";
 import { RassvetMessageEditor, RassvetUserMessage } from "../src/user-message";
 import { RassvetWidget } from "../src/widgets";
@@ -84,6 +85,9 @@ describe("английский словарь: в деталях «Рассве�
     ["решение не дошло", ["didn’t reach the server"], <RassvetToolCallRow key="u" {...call} approval={{ ...requested, failed: true }} />],
     ["разрешено", ["Allowed"], <RassvetToolCallRow key="d" {...call} state="done" output="ok" approval={{ state: "allowed" }} />],
     ["задача готова", ["Task is done"], <RassvetAgentNotice key="g" kind="task_done" title="Report" />],
+    ["картинка не создалась", ["The image wasn’t created", "Model refused."], <RassvetGeneratedImages key="if" ordered={1} aspectRatio="1:1" stopped={false} items={[{ state: "failed", key: "1", reason: "Model refused." }]} />],
+    ["одна из картинок не создалась", ["The image wasn’t created."], <RassvetGeneratedImages key="im" ordered={2} aspectRatio="1:1" stopped={false} items={[{ state: "failed", key: "1", reason: "" }, { state: "loading", key: "2" }]} />],
+    ["рисование остановлено", ["Creation stopped"], <RassvetGeneratedImages key="is" ordered={2} aspectRatio="1:1" stopped items={[]} />],
     ["агент первым", ["The agent wrote first"], <RassvetAgentNotice key="o" kind="conversation_started" title="" />],
     ["ожидание загрузки", ["Will send once the files finish uploading", "Don’t send"], <RassvetComposer key="l" {...field} pendingSend={{ onCancel: vi.fn() }} />],
     ["микрофон подключается", ["Connecting to the microphone"], <RassvetComposer key="mc" {...field} voice={{ state: "connecting", onToggle: vi.fn() }} />],

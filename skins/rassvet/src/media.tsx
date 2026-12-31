@@ -9,37 +9,28 @@ function ratioOf(aspectRatio: string): number {
   return width && height && width > 0 && height > 0 ? width / height : 1;
 }
 
-/** Картинки агента: деталь `ReplyPictures` пакета рисует место, рисование, готовую и подпись. */
-export function RassvetGeneratedImages({ aspectRatio, items, stopped, wide }: GeneratedImagesView) {
+/** Картинки агента: деталь `ReplyPictures` пакета рисует место, рисование, готовую, подпись, сбой и остановку. */
+export function RassvetGeneratedImages({ ordered, aspectRatio, items, stopped, wide }: GeneratedImagesView) {
   const labels = useChatLabels();
-  // У остановленных картинок ничего не рисуется: пустые места не показываем.
-  const drawn = items.flatMap((item) => (item.state === "ready" || (item.state === "loading" && !stopped) ? [item] : []));
-  const failed = items.flatMap((item) => (item.state === "failed" ? [item] : []));
+  const ratio = ratioOf(aspectRatio);
+  const pictureName = labels.composerSettings.image;
+  const interrupted = { name: pictureName, ratio, undone: { how: "stopped" as const } };
+  const pictures = items.map((item) => {
+    if (item.state === "failed") return { name: pictureName, ratio, undone: { how: "failed" as const, ...(item.reason && { why: item.reason }) } };
+    if (item.state === "loading") return stopped ? interrupted : { name: labels.images.loading, ratio };
+    return {
+      name: `${labels.images.open}: ${item.alt}`,
+      src: item.src,
+      ratio: item.width && item.height ? item.width / item.height : ratio,
+      onPress: (pressed: HTMLElement) => item.onOpen(pressed),
+      ...(item.caption && { caption: item.caption }),
+    };
+  });
+  // После «Стоп» SDK не присылает то, что не успело нарисоваться: на эти места тоже нужно слово об остановке.
+  const unsent = stopped ? Math.max(ordered - items.length, 0) : 0;
   return (
     <div data-generated-images="">
-      {drawn.length > 0 && (
-        <ReplyPictures
-          {...(wide && { wide })}
-          pictures={drawn.map((item) =>
-            item.state === "loading"
-              ? { name: labels.images.loading, ratio: ratioOf(aspectRatio) }
-              : {
-                  name: `${labels.images.open}: ${item.alt}`,
-                  src: item.src,
-                  ratio: item.width && item.height ? item.width / item.height : ratioOf(aspectRatio),
-                  onPress: (pressed) => item.onOpen(pressed),
-                  ...(item.caption && { caption: item.caption }),
-                },
-          )}
-        />
-      )}
-      {/* Сбой и остановка — временно до п.30: деталь их не знает. */}
-      {failed.map((item) => (
-        <p key={item.key} data-image-failed="" className="rassvet-fault">
-          {labels.images.failed} {item.reason}
-        </p>
-      ))}
-      {stopped && <p className="rassvet-hint">{labels.images.stopped}</p>}
+      <ReplyPictures {...(wide && { wide })} pictures={[...pictures, ...Array.from({ length: unsent }, () => interrupted)]} />
     </div>
   );
 }
